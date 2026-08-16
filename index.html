@@ -965,10 +965,46 @@ async function init(){
   await loadAll();
   resetAdd();
   renderHome();
-  if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')){
-    navigator.serviceWorker.register('sw.js').catch(()=>{});
-  }
+  registerSW();
 }
+
+/* =========================================================
+   Ver.1.4: アプリ内ブラウザ（LINE等）を含む更新検知の強化。
+   仕様追加ではなく、配布済みアプリを確実に更新するためのキャッシュ更新修正。
+   - updateViaCache:'none' … sw.js スクリプト自体をHTTPキャッシュから使わない（新SW検知）
+   - registration.update() … 起動時・前面復帰時に新SWを明示確認
+   - controllerchange … 新SWがcontrolを取得したら1回だけリロード（無限ループ防止）
+   IndexedDBには一切触れない。
+========================================================= */
+function registerSW(){
+  if(!('serviceWorker' in navigator)) return;
+  if(!(location.protocol==='https:' || location.hostname==='localhost')) return;
+
+  // 旧SWがすでに制御しているか（初回インストール時の不要リロードを防ぐ判定）
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', ()=>{
+    if(!hadController) return;         // 初回インストール/claim では再読込しない
+    if(reloading) return;              // 同一ライフサイクル内の多重発火を抑止
+    // セッション単位のデバウンス（アプリ内ブラウザでの連続発火による無限reload防止）
+    try{
+      const last = +sessionStorage.getItem('fb-swReload') || 0;
+      if(Date.now()-last < 10000) return;
+      sessionStorage.setItem('fb-swReload', String(Date.now()));
+    }catch(_){}
+    reloading = true;
+    location.reload();                 // 新UIへ1回だけ切替
+  });
+
+  navigator.serviceWorker.register('sw.js', { updateViaCache:'none' }).then((reg)=>{
+    const check = ()=>{ try{ reg.update(); }catch(_){} };
+    check();                                   // 起動時に新SWを確認
+    // 前面復帰時にも確認（アプリ内ブラウザはバックグラウンド滞留が長い）
+    document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') check(); });
+    window.addEventListener('focus', check);
+  }).catch(()=>{});
+}
+
 init();
 </script>
 </body>

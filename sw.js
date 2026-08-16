@@ -2,7 +2,7 @@
    - アプリ本体（app shell）を事前キャッシュ → オフライン起動
    - 外部アセットに依存せず完全自己完結（オフライン）
    - IndexedDB のデータには一切触れない（更新でデータは消えない）           */
-const VERSION = 'fb-v5';
+const VERSION = 'fb-v6';
 const SHELL = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 
@@ -37,10 +37,15 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   const sameOrigin = url.origin === self.location.origin;
 
-  // ナビゲーション：ネット優先、失敗時は index.html にフォールバック（オフライン起動）
+  // ナビゲーション：オンライン時は no-store で最新HTMLを優先（HTTPキャッシュの古い index.html を再利用しない）。
+  // 取得できたらシェルの index.html も更新。失敗（オフライン）時のみキャッシュへフォールバック。
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req).catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
+      fetch(req, { cache: 'no-store' }).then((res) => {
+        const copy = res.clone();
+        caches.open(SHELL).then((c) => { c.put('./index.html', copy.clone()); c.put('./', copy); }).catch(() => {});
+        return res;
+      }).catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
     );
     return;
   }
