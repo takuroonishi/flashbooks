@@ -411,21 +411,46 @@ const now = () => Date.now();
 const pct = v => v===null ? '—' : Math.round(v);
 const esc = s => (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtDate = i => { if(!i) return ''; const d=new Date(i); return `${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()}`; };
-const cardsOf = bid => State.cards.filter(c=>c.bookId===bid);
-const notesOf = bid => State.notes.filter(n=>n.bookId===bid);
+const byOrder = (a,b)=>((typeof a.order==='number'?a.order:Infinity)-(typeof b.order==='number'?b.order:Infinity));
+const cardsOf = bid => State.cards.filter(c=>c.bookId===bid).sort(byOrder);
+const notesOf = bid => State.notes.filter(n=>n.bookId===bid).sort(byOrder);
+function maxOrderOf(bid){ let m=0;
+  for(const c of State.cards) if(c.bookId===bid && typeof c.order==='number' && c.order>m) m=c.order;
+  for(const n of State.notes) if(n.bookId===bid && typeof n.order==='number' && n.order>m) m=n.order;
+  return m; }
 
 async function loadAll(){
   State.books = await dbAll('books');
   State.cards = await dbAll('cards');
   State.notes = await dbAll('bookNotes');
+  await backfillOrder();
 }
-function newCard(bookId,text,chapter,note){
-  return { id:uid(), bookId, originalText:text, chapter:chapter||'', section:'', note:note||'',
+// Ver.1.3: order 欠落レコード（旧Ver.1.2データ／order無しの旧バックアップ復元）を初回だけ補完。
+// 書籍ごとに既存最大orderの後から、createdAt昇順で採番。cards/notesは同一連番に混ぜ、貼付時の相互順を近似再現。
+async function backfillOrder(){
+  const books=new Set();
+  for(const c of State.cards) books.add(c.bookId);
+  for(const n of State.notes) books.add(n.bookId);
+  let wrote=false;
+  for(const bid of books){
+    let base=maxOrderOf(bid);
+    const need=[];
+    for(const c of State.cards) if(c.bookId===bid && typeof c.order!=='number') need.push({store:'cards',r:c});
+    for(const n of State.notes) if(n.bookId===bid && typeof n.order!=='number') need.push({store:'bookNotes',r:n});
+    if(!need.length) continue;
+    need.sort((a,b)=>((Date.parse(a.r.createdAt||'')||0)-(Date.parse(b.r.createdAt||'')||0)));
+    let k=base;
+    for(const x of need){ k++; x.r.order=k; await dbPut(x.store,x.r); wrote=true; }
+  }
+  if(wrote){ State.cards=await dbAll('cards'); State.notes=await dbAll('bookNotes'); }
+}
+function newCard(bookId,text,chapter,note,order){
+  return { id:uid(), bookId, originalText:text, chapter:chapter||'', section:'', note:note||'', order:(typeof order==='number'?order:0),
     status:0, createdAt:iso(now()), lastReviewedAt:null, becameCanDoAt:null, becameCanTeachAt:null,
     nextReviewAt:null, reviewCount:0, reviewState:'none', isSettled:false };
 }
-function newBookNote(bookId,text,section){
-  return { id:uid(), bookId, text, section:section||'', createdAt:iso(now()), updatedAt:iso(now()) };
+function newBookNote(bookId,text,section,order){
+  return { id:uid(), bookId, text, section:section||'', order:(typeof order==='number'?order:0), createdAt:iso(now()), updatedAt:iso(now()) };
 }
 async function recordHistory(cardId,fromStatus,toStatus){
   if(fromStatus===toStatus) return;
@@ -685,14 +710,14 @@ function openNote(noteId){
 }
 async function moveCardToNote(cardId){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
-  await dbPut('bookNotes',newBookNote(c.bookId,c.originalText,c.chapter||''));
+  await dbPut('bookNotes',newBookNote(c.bookId,c.originalText,c.chapter||'',c.order));   // order保持（末尾送りしない）
   const hist=await dbByIndex('statusHistory','cardId',c.id); for(const h of hist) await dbDel('statusHistory',h.id);
   await dbDel('cards',c.id);
   closeSheet(); await loadAll(); rerenderCurrent(); toast('本の要点へ移動しました');
 }
 async function moveNoteToCard(noteId){
   const n=State.notes.find(x=>x.id===noteId); if(!n) return;
-  await dbPut('cards',newCard(n.bookId,n.text,n.section||'',''));   // 初期状態＝未達成
+  await dbPut('cards',newCard(n.bookId,n.text,n.section||'','',n.order));   // 初期状態＝未達成・order保持
   await dbDel('bookNotes',n.id);
   closeSheet(); await loadAll(); rerenderCurrent(); toast('身につけたいことへ移動しました');
 }
@@ -806,7 +831,7 @@ function renderSingleAdd(){
 async function saveSingle(){
   const text=($('#s-text').value||'').trim(); if(!text) return;
   const note=($('#s-note').value||'').trim();
-  await dbPut('cards',newCard(State.detailBookId,text,'',note));
+  await dbPut('cards',newCard(State.detailBookId,text,'',note,maxOrderOf(State.detailBookId)+1));
   await loadAll(); renderDetail(); toast('追加しました');
 }
 
@@ -863,12 +888,17 @@ function updateBulkUI(){
   const btn=$('#b-add'); if(btn){ btn.disabled=(t+m)===0; }
 }
 async function addBulk(){
-  const items=(State.bulk||[]).filter(c=>c.type==='item' && c.text.trim());
-  if(!items.length) return;
+  const arr=State.bulk||[];
+  if(!arr.some(c=>c.type==='item' && c.text.trim())) return;
+  const base=maxOrderOf(State.detailBookId);   // 既存の後ろに続ける
   let nCard=0,nNote=0;
-  for(const it of items){
-    if(it.track){ await dbPut('cards',newCard(State.detailBookId,it.text.trim(),it.heading||'','')); nCard++; }
-    else{ await dbPut('bookNotes',newBookNote(State.detailBookId,it.text.trim(),it.heading||'')); nNote++; }
+  // arr の添字（見出し行も含む）を order に使うことで、章→項目→まとめ→項目 の相対順を厳密保持
+  for(let i=0;i<arr.length;i++){
+    const it=arr[i];
+    if(it.type!=='item' || !it.text.trim()) continue;
+    const ord=base+i+1;
+    if(it.track){ await dbPut('cards',newCard(State.detailBookId,it.text.trim(),it.heading||'','',ord)); nCard++; }
+    else{ await dbPut('bookNotes',newBookNote(State.detailBookId,it.text.trim(),it.heading||'',ord)); nNote++; }
   }
   State.bulk=null;
   await loadAll(); renderDetail(); toast(`身につけたいこと${nCard}件・本の要点${nNote}件を保存しました`);

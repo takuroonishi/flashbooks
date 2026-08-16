@@ -2,7 +2,7 @@
    - アプリ本体（app shell）を事前キャッシュ → オフライン起動
    - 外部アセットに依存せず完全自己完結（オフライン）
    - IndexedDB のデータには一切触れない（更新でデータは消えない）           */
-const VERSION = 'fb-v4';
+const VERSION = 'fb-v5';
 const SHELL = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 
