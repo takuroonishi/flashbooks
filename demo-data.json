@@ -1,0 +1,183 @@
+{
+"app": "FlashBooks",
+"schemaVersion": 2,
+"exportedAt": "2026-07-20T15:40:00.000Z",
+"books": [
+{
+"id": "bk_num",
+"title": "数値化の鬼",
+"author": "安藤広大",
+"cover": null,
+"createdAt": "2026-07-20T09:00:00.000Z",
+"updatedAt": "2026-07-20T14:00:00.000Z"
+},
+{
+"id": "bk_noise",
+"title": "情報を正しく選ぶ技術",
+"author": "（デモ著者）",
+"cover": null,
+"createdAt": "2026-07-20T09:10:00.000Z",
+"updatedAt": "2026-07-20T14:20:00.000Z"
+}
+],
+"cards": [
+{
+"id": "c1",
+"bookId": "bk_num",
+"originalText": "行動量を数値で管理する",
+"chapter": "第1章 数を数える",
+"section": "",
+"note": "週次で件数を記録",
+"order": 2,
+"status": 1,
+"createdAt": "2026-07-20T09:01:00.000Z",
+"lastReviewedAt": "2026-07-20T12:20:00.000Z",
+"becameCanDoAt": "2026-07-20T11:00:00.000Z",
+"becameCanTeachAt": null,
+"nextReviewAt": "2026-07-27T12:20:00.000Z",
+"reviewCount": 1,
+"reviewState": "cando",
+"isSettled": false
+},
+{
+"id": "c2",
+"bookId": "bk_num",
+"originalText": "確率で判断し、結果に一喜一憂しない",
+"chapter": "第1章 数を数える",
+"section": "",
+"note": "",
+"order": 3,
+"status": 0,
+"createdAt": "2026-07-20T09:02:00.000Z",
+"lastReviewedAt": null,
+"becameCanDoAt": null,
+"becameCanTeachAt": null,
+"nextReviewAt": null,
+"reviewCount": 0,
+"reviewState": "none",
+"isSettled": false
+},
+{
+"id": "c3",
+"bookId": "bk_num",
+"originalText": "KPIを分解して要因を特定する",
+"chapter": "第2章 変数を見つける",
+"section": "",
+"note": "売上=客数×単価×頻度",
+"order": 5,
+"status": 2,
+"createdAt": "2026-07-20T09:03:00.000Z",
+"lastReviewedAt": "2026-07-20T13:20:00.000Z",
+"becameCanDoAt": "2026-07-20T10:30:00.000Z",
+"becameCanTeachAt": "2026-07-20T13:20:00.000Z",
+"nextReviewAt": null,
+"reviewCount": 2,
+"reviewState": "teach",
+"isSettled": true
+},
+{
+"id": "c4",
+"bookId": "bk_noise",
+"originalText": "「みんな言ってる」を数で確かめる",
+"chapter": "第3章 ノイズを取り除く",
+"section": "",
+"note": "何人？を口ぐせに",
+"order": 2,
+"status": 1,
+"createdAt": "2026-07-20T09:11:00.000Z",
+"lastReviewedAt": "2026-07-20T13:40:00.000Z",
+"becameCanDoAt": "2026-07-20T11:30:00.000Z",
+"becameCanTeachAt": null,
+"nextReviewAt": "2026-07-27T13:40:00.000Z",
+"reviewCount": 1,
+"reviewState": "cando",
+"isSettled": false
+},
+{
+"id": "c5",
+"bookId": "bk_noise",
+"originalText": "一次情報にあたる",
+"chapter": "第3章 ノイズを取り除く",
+"section": "",
+"note": "",
+"order": 3,
+"status": 0,
+"createdAt": "2026-07-20T09:12:00.000Z",
+"lastReviewedAt": null,
+"becameCanDoAt": null,
+"becameCanTeachAt": null,
+"nextReviewAt": null,
+"reviewCount": 0,
+"reviewState": "none",
+"isSettled": false
+}
+],
+"statusHistory": [
+{
+"id": "h1",
+"cardId": "c1",
+"from": 0,
+"to": 1,
+"at": "2026-07-20T11:00:00.000Z"
+},
+{
+"id": "h2",
+"cardId": "c3",
+"from": 0,
+"to": 1,
+"at": "2026-07-20T10:30:00.000Z"
+},
+{
+"id": "h3",
+"cardId": "c3",
+"from": 1,
+"to": 2,
+"at": "2026-07-20T13:20:00.000Z"
+},
+{
+"id": "h4",
+"cardId": "c4",
+"from": 0,
+"to": 1,
+"at": "2026-07-20T11:30:00.000Z"
+}
+],
+"bookNotes": [
+{
+"id": "n1",
+"bookId": "bk_num",
+"text": "数をこなして勘を鍛える",
+"section": "まとめ",
+"order": 7,
+"createdAt": "2026-07-20T09:04:00.000Z",
+"updatedAt": "2026-07-20T09:04:00.000Z"
+},
+{
+"id": "n2",
+"bookId": "bk_num",
+"text": "コントロールできるのは判断だけ。結果は確率に従う",
+"section": "まとめ",
+"order": 8,
+"createdAt": "2026-07-20T09:05:00.000Z",
+"updatedAt": "2026-07-20T09:05:00.000Z"
+},
+{
+"id": "n3",
+"bookId": "bk_noise",
+"text": "声の大きい人の意見を全体の意見と混同しない",
+"section": "読書メモ",
+"order": 6,
+"createdAt": "2026-07-20T09:13:00.000Z",
+"updatedAt": "2026-07-20T09:13:00.000Z"
+},
+{
+"id": "n4",
+"bookId": "bk_noise",
+"text": "根拠を見る。本当に？なぜ？何回？",
+"section": "読書メモ",
+"order": 7,
+"createdAt": "2026-07-20T09:14:00.000Z",
+"updatedAt": "2026-07-20T09:14:00.000Z"
+}
+]
+}

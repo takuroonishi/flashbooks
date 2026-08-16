@@ -2,7 +2,7 @@
    - アプリ本体（app shell）を事前キャッシュ → オフライン起動
    - 外部アセットに依存せず完全自己完結（オフライン）
    - IndexedDB のデータには一切触れない（更新でデータは消えない）           */
-const VERSION = 'fb-v6';
+const VERSION = 'fb-v7';
 const SHELL = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 
@@ -46,6 +46,19 @@ self.addEventListener('fetch', (e) => {
         caches.open(SHELL).then((c) => { c.put('./index.html', copy.clone()); c.put('./', copy); }).catch(() => {});
         return res;
       }).catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
+    );
+    return;
+  }
+
+  // demo-data.json：ネット優先 + no-store（更新した新JSONが長期間キャッシュされないように）。
+  // オフライン時のみキャッシュ済みコピーへフォールバック。
+  if (sameOrigin && url.pathname.endsWith('/demo-data.json')) {
+    e.respondWith(
+      fetch(new Request(url.pathname, { cache: 'no-store' })).then((res) => {
+        const copy = res.clone();
+        caches.open(RUNTIME).then((c) => c.put('./demo-data.json', copy)).catch(() => {});
+        return res;
+      }).catch(() => caches.match('./demo-data.json'))
     );
     return;
   }

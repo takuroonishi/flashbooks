@@ -232,6 +232,8 @@ input,textarea{font-family:inherit;color:inherit;}
 .bar{height:4px;background:var(--hair);border-radius:2px;overflow:hidden;margin-top:8px;}
 .bar > i{display:block;height:100%;background:var(--ink);width:0;transition:width .2s;}
 
+.demo-pill{display:inline-block;margin-left:10px;padding:2px 8px;border-radius:999px;background:var(--ink,#111);color:#fff;font-size:11px;font-weight:600;letter-spacing:.04em;vertical-align:middle;}
+.appbar{position:relative;}
 .settings-item{display:flex;align-items:center;justify-content:space-between;padding:16px 4px;
   border-bottom:1px solid var(--hair2);font-size:16px;}
 .settings-item:last-child{border-bottom:none;}
@@ -368,7 +370,10 @@ function pickToday(cards,now,k=5){
 /* =========================================================
    IndexedDB データ層
 ========================================================= */
-const DB_NAME='flashbooks', DB_VER=2;
+/* Ver.1.5: デモ共有モード。?demo=1 のときだけ別DB(flashbooks-demo)を使い、
+   本番データ(flashbooks)には物理的に一切触れない。友人の変更はこの端末のデモDB内のみ。 */
+const IS_DEMO = (()=>{ try{ return new URLSearchParams(location.search).get('demo')==='1'; }catch(_){ return false; } })();
+const DB_NAME = IS_DEMO ? 'flashbooks-demo' : 'flashbooks', DB_VER=2;
 let _db=null;
 function openDB(){
   return new Promise((res,rej)=>{
@@ -917,10 +922,18 @@ async function openSettings(){
       <label class="filebtn">読み込む<input type="file" accept="application/json,.json" id="imp" hidden></label></div>
     <div class="settings-item"><div>データの永続化<div class="sub">${persisted?'有効：この端末に保持されます':'未確定：定期バックアップを推奨します'}</div></div>
       <button class="textbtn" id="persist">${persisted?'確認済み':'要求する'}</button></div>
-    <div class="hintline" style="margin-top:16px">iPhoneでは、ホーム画面に追加して使うとデータが消えにくくなります。大切な記録はときどき書き出しておくと安全です。</div>`);
+    ${IS_DEMO?`<div class="settings-item"><div>テストデータを初期状態に戻す<div class="sub">この端末のデモデータを削除し、最新のデモデータを再読み込みします</div></div>
+      <button class="filebtn" id="demo-reset">初期化</button></div>`:''}
+    <div class="hintline" style="margin-top:16px">${IS_DEMO?'これはデモ（テスト用）です。ここでの変更はこの端末内だけに保存され、共有元のデータには影響しません。':'iPhoneでは、ホーム画面に追加して使うとデータが消えにくくなります。大切な記録はときどき書き出しておくと安全です。'}</div>`);
   $('#exp').addEventListener('click',exportBackup);
   $('#imp').addEventListener('change',importBackup);
   $('#persist').addEventListener('click',async()=>{ try{ const r=await navigator.storage.persist(); toast(r?'永続化を有効にしました':'ブラウザが未対応の可能性があります'); }catch(_){ toast('この環境では設定できません'); } });
+  if(IS_DEMO){ const rb=$('#demo-reset'); if(rb) rb.addEventListener('click',async()=>{
+    if(!confirm('この端末のテストデータを削除し、初期状態に戻します。よろしいですか？（この端末での変更は失われます）')) return;
+    try{ localStorage.removeItem(DEMO_SEED_KEY); }catch(_){}
+    try{ await seedDemo(); }catch(err){ toast('デモデータを読み込めませんでした'); return; }
+    await loadAll(); closeSheet(); show('home'); renderHome(); toast('初期状態に戻しました');
+  }); }
 }
 async function exportBackup(){
   const books=await dbAll('books'), cards=await dbAll('cards'), history=await dbAll('statusHistory'), bookNotes=await dbAll('bookNotes');
@@ -931,21 +944,53 @@ async function exportBackup(){
   const url=URL.createObjectURL(blob); const link=document.createElement('a'); link.href=url; link.download=name; link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000); toast('書き出しました'); closeSheet();
 }
-async function importBackup(e){
-  const f=e.target.files[0]; if(!f) return;
-  let obj; try{ obj=JSON.parse(await f.text()); }catch(_){ toast('ファイルを読み込めませんでした'); return; }
-  const okSchema = obj && obj.app==='FlashBooks' && (obj.schemaVersion===1||obj.schemaVersion===2) && Array.isArray(obj.books) && Array.isArray(obj.cards);
-  if(!okSchema || (obj.bookNotes!==undefined && !Array.isArray(obj.bookNotes))){ toast('対応していない形式です'); return; }
-  if(!confirm('現在のデータをすべて置き換えます。よろしいですか？')) return;
+function isValidBackup(obj){
+  return !!(obj && obj.app==='FlashBooks' && (obj.schemaVersion===1||obj.schemaVersion===2)
+    && Array.isArray(obj.books) && Array.isArray(obj.cards)
+    && !(obj.bookNotes!==undefined && !Array.isArray(obj.bookNotes)));
+}
+// バックアップ(=demo-data.json)の中身を現在のDBへ書き込む共通処理。確認ダイアログは呼び出し側で。
+async function applyBackup(obj){
   await dbClear('books'); await dbClear('cards'); await dbClear('statusHistory'); await dbClear('bookNotes');
   for(const b of obj.books){ const book={ id:b.id, title:b.title, author:b.author||'', coverBlob:dataURLtoBlob(b.cover), createdAt:b.createdAt, updatedAt:b.updatedAt||b.createdAt }; await dbPut('books',book); }
-  // 旧v1バックアップのカードは status を新3段階へ移行（v2はそのまま）
-  const migrate = obj.schemaVersion===1;
+  const migrate = obj.schemaVersion===1;   // 旧v1のカードは status を新3段階へ移行（v2はそのまま）
   for(const c of obj.cards){ const card={ ...c }; if(card.note===undefined) card.note=''; if(migrate) card.status=migrateStatus(card.status); await dbPut('cards',card); }
   if(Array.isArray(obj.statusHistory)) for(const h of obj.statusHistory) await dbPut('statusHistory',h);
   if(Array.isArray(obj.bookNotes)) for(const n of obj.bookNotes) await dbPut('bookNotes',n);
   for(const u of coverURLs.values()) URL.revokeObjectURL(u); coverURLs.clear();
+}
+async function importBackup(e){
+  const f=e.target.files[0]; if(!f) return;
+  let obj; try{ obj=JSON.parse(await f.text()); }catch(_){ toast('ファイルを読み込めませんでした'); return; }
+  if(!isValidBackup(obj)){ toast('対応していない形式です'); return; }
+  if(!confirm('現在のデータをすべて置き換えます。よろしいですか？')) return;
+  await applyBackup(obj);
   await loadAll(); toast('復元しました'); closeSheet(); show('home');
+}
+
+/* ---- デモ共有：demo-data.json を初回のみシード。2回目以降は友人の変更を維持 ---- */
+const DEMO_SEED_KEY='fb-demo-seeded';
+async function seedDemo(){
+  // 古いJSONを掴まないよう no-store + キャッシュバスター
+  const res=await fetch('demo-data.json?t='+Date.now(), { cache:'no-store' });
+  if(!res.ok) throw new Error('demo fetch failed');
+  const obj=await res.json();
+  if(!isValidBackup(obj)) throw new Error('invalid demo data');
+  await applyBackup(obj);
+  try{ localStorage.setItem(DEMO_SEED_KEY,'1'); }catch(_){}
+}
+async function ensureDemoSeeded(){
+  let seeded=false;
+  try{ seeded = localStorage.getItem(DEMO_SEED_KEY)==='1'; }catch(_){}
+  if(!seeded){ try{ seeded=(await dbAll('books')).length>0; }catch(_){} }
+  if(seeded) return;              // 初回のみ。以降はこの端末の変更を保持
+  await seedDemo();
+}
+function showDemoBadge(){
+  document.querySelectorAll('.appbar').forEach(bar=>{
+    if(bar.querySelector('.demo-pill')) return;
+    const p=document.createElement('span'); p.className='demo-pill'; p.textContent='デモ'; bar.appendChild(p);
+  });
 }
 
 /* =========================================================
@@ -962,6 +1007,11 @@ window.show=show; // インラインhandler用
 async function init(){
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{}); }catch(_){}
   try{ await openDB(); }catch(err){ document.getElementById('home-body').innerHTML='<div class="empty">データの初期化に失敗しました。ブラウザのプライベートモードでは動作しないことがあります。</div>'; return; }
+  if(IS_DEMO){
+    try{ await ensureDemoSeeded(); }
+    catch(err){ document.getElementById('home-body').innerHTML='<div class="empty">デモデータを読み込めませんでした。オンラインでもう一度お試しください。</div>'; }
+    showDemoBadge();
+  }
   await loadAll();
   resetAdd();
   renderHome();
