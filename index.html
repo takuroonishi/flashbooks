@@ -148,6 +148,19 @@ input,textarea{font-family:inherit;color:inherit;}
   background:var(--surface);border:1px solid var(--hair);outline:none;resize:vertical;box-sizing:border-box;}
 .subhead{font-size:15px;font-weight:700;margin:2px 2px 16px;}
 .subhead span{display:block;font-size:12px;font-weight:500;color:var(--muted);margin-top:2px;}
+.sec-h{display:flex;align-items:baseline;gap:8px;margin:26px 2px 12px;padding-bottom:8px;border-bottom:1px solid var(--hair);}
+.sec-h>span:first-child{font-size:16px;font-weight:700;}
+.sec-h .sec-sub{font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--faint);}
+.sec-h.know>span:first-child{color:var(--muted);}
+.sec-empty{font-size:13px;color:var(--muted);padding:14px 2px;}
+.grouplabel.quiet{color:var(--faint);font-weight:600;}
+.knote{padding:14px 2px;border-bottom:1px solid var(--hair2);cursor:pointer;}
+.knote-txt{font-size:14.5px;line-height:1.7;color:var(--muted);}
+.cand-tag{font-size:11px;color:var(--muted);margin:5px 2px 0;}
+.cand.asnote{opacity:.62;}
+.cand.asnote .cand-tag{color:var(--faint);}
+.move-row{margin-top:18px;padding-top:16px;border-top:1px solid var(--hair2);text-align:center;}
+.sbk-tag{font-size:11px;font-weight:600;color:var(--faint);margin-left:8px;}
 .card-note{font-size:13px;line-height:1.6;color:var(--muted);margin-top:6px;
   padding-left:10px;border-left:2px solid var(--hair2);}
 .scard-chap{font-size:12px;color:var(--muted);margin:-4px 0 8px;}
@@ -286,20 +299,23 @@ input,textarea{font-family:inherit;color:inherit;}
 /* =========================================================
    FlashBooks Ver.1 — 中核ロジック（test.mjs で検証済みと同一）
 ========================================================= */
-const STATUS = { UNSEEN:0, KNOW:1, CANDO:2, TEACH:3 };
-const STATUS_LABEL = ['未理解','わかる','できる','教えられる'];
-const STATUS_DESC = ['まだ意味を十分理解していない','意味・考え方は理解できる','仕事や生活で実際に使えた','自分の言葉で人に教えられる'];
+const STATUS = { UNDONE:0, CANDO:1, TEACH:2 };
+const STATUS_LABEL = ['未達成','できる','教えられる'];
+const STATUS_DESC = ['まだ実生活・仕事で使える状態になっていない','実際の仕事・生活の中で使えた','自分の言葉と具体例で人に説明・指導できる'];
+const MAX_PT = 2;
 const DAY=86400000, REVIEW_1=7*DAY, REVIEW_2=30*DAY;
 const iso = ms => new Date(ms).toISOString();
 
 function bookMastery(cards){ if(!cards.length) return null;
-  return (cards.reduce((a,c)=>a+c.status,0)/(cards.length*3))*100; }
+  return (cards.reduce((a,c)=>a+c.status,0)/(cards.length*MAX_PT))*100; }
 function practiceRate(cards){ if(!cards.length) return null;
   return (cards.filter(c=>c.status>=STATUS.CANDO).length/cards.length)*100; }
 function overallMastery(cards){ if(!cards.length) return null;
-  return (cards.reduce((a,c)=>a+c.status,0)/(cards.length*3))*100; }
-function statusCounts(cards){ const c=[0,0,0,0]; for(const x of cards) c[x.status]++;
-  return {unseen:c[0],know:c[1],cando:c[2],teach:c[3]}; }
+  return (cards.reduce((a,c)=>a+c.status,0)/(cards.length*MAX_PT))*100; }
+function statusCounts(cards){ const c=[0,0,0]; for(const x of cards) c[x.status]++;
+  return {undone:c[0],cando:c[1],teach:c[2]}; }
+// 旧4段階→新3段階（0未理解/1わかる→0未達成、2できる→1、3教えられる→2）
+function migrateStatus(oldStatus){ return ({0:0,1:0,2:1,3:2})[oldStatus] ?? 0; }
 function isReviewDue(card,now){ return card.status===STATUS.CANDO && !card.isSettled &&
   !!card.nextReviewAt && new Date(card.nextReviewAt).getTime()<=now; }
 
@@ -324,7 +340,7 @@ function answerReview(card,yes,now){
     if(card.reviewCount>=2){ card.isSettled=true; card.reviewState='settled'; card.nextReviewAt=null; }
     else{ card.nextReviewAt=iso(now+REVIEW_2); card.reviewState='none'; }
   }else{
-    card.status=STATUS.KNOW; card.nextReviewAt=null; card.reviewCount=0; card.reviewState='none'; card.isSettled=false;
+    card.status=STATUS.UNDONE; card.nextReviewAt=null; card.reviewCount=0; card.reviewState='none'; card.isSettled=false;
   }
   return card;
 }
@@ -338,11 +354,11 @@ function pickToday(cards,now,k=5){
     const due=isReviewDue(c,now);
     if(c.status===STATUS.TEACH && !due) continue;
     if(c.isSettled && !due) continue;
-    let tier; if(due) tier=1; else if(c.status===STATUS.UNSEEN) tier=2; else if(c.status===STATUS.KNOW) tier=3; else tier=4;
+    let tier; if(due) tier=1; else if(c.status===STATUS.UNDONE) tier=2; else tier=3;
     meta.push({c,tier,r:rnd(),last:c.lastReviewedAt?new Date(c.lastReviewedAt).getTime():0});
   }
   meta.sort((a,b)=>{ if(a.tier!==b.tier) return a.tier-b.tier;
-    if(a.tier===4 && a.last!==b.last) return a.last-b.last; return a.r-b.r; });
+    if(a.tier===3 && a.last!==b.last) return a.last-b.last; return a.r-b.r; });
   const chosen=[], used=new Set();
   for(const m of meta){ if(chosen.length>=k) break; if(used.has(m.c.bookId)) continue; chosen.push(m.c); used.add(m.c.bookId); }
   if(chosen.length<k){ for(const m of meta){ if(chosen.length>=k) break; if(chosen.includes(m.c)) continue; chosen.push(m.c); } }
@@ -352,16 +368,26 @@ function pickToday(cards,now,k=5){
 /* =========================================================
    IndexedDB データ層
 ========================================================= */
-const DB_NAME='flashbooks', DB_VER=1;
+const DB_NAME='flashbooks', DB_VER=2;
 let _db=null;
 function openDB(){
   return new Promise((res,rej)=>{
     const rq=indexedDB.open(DB_NAME,DB_VER);
     rq.onupgradeneeded=e=>{
-      const db=e.target.result;
+      const db=e.target.result; const oldV=e.oldVersion; const txu=e.target.transaction;
       if(!db.objectStoreNames.contains('books')){ db.createObjectStore('books',{keyPath:'id'}); }
       if(!db.objectStoreNames.contains('cards')){ const s=db.createObjectStore('cards',{keyPath:'id'}); s.createIndex('bookId','bookId'); }
       if(!db.objectStoreNames.contains('statusHistory')){ const s=db.createObjectStore('statusHistory',{keyPath:'id'}); s.createIndex('cardId','cardId'); }
+      // v2: 本の要点ストアを追加
+      if(!db.objectStoreNames.contains('bookNotes')){ const s=db.createObjectStore('bookNotes',{keyPath:'id'}); s.createIndex('bookId','bookId'); }
+      // v1 → v2: 既存カードの status を旧4段階→新3段階へ一度だけ移行（データは消さない）
+      if(oldV>=1 && oldV<2){
+        const cs=txu.objectStore('cards');
+        cs.openCursor().onsuccess=ev=>{ const cur=ev.target.result; if(!cur) return;
+          const c=cur.value; if(typeof c.status==='number'){ c.status=({0:0,1:0,2:1,3:2})[c.status] ?? 0; if(c.note===undefined) c.note=''; cur.update(c); }
+          cur.continue();
+        };
+      }
     };
     rq.onsuccess=e=>{ _db=e.target.result; res(_db); };
     rq.onerror=e=>rej(e.target.error);
@@ -378,7 +404,7 @@ function dbByIndex(store,index,val){ return idbReq(tx(store,'readonly').index(in
 /* =========================================================
    アプリ状態
 ========================================================= */
-const State = { books:[], cards:[], view:'home', detailBookId:null, filter:'all', add:null, bulk:null };
+const State = { books:[], cards:[], notes:[], view:'home', detailBookId:null, filter:'all', add:null, bulk:null };
 const $ = s => document.querySelector(s);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-'+Date.now()+'-'+Math.random().toString(36).slice(2));
 const now = () => Date.now();
@@ -386,15 +412,20 @@ const pct = v => v===null ? '—' : Math.round(v);
 const esc = s => (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtDate = i => { if(!i) return ''; const d=new Date(i); return `${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()}`; };
 const cardsOf = bid => State.cards.filter(c=>c.bookId===bid);
+const notesOf = bid => State.notes.filter(n=>n.bookId===bid);
 
 async function loadAll(){
   State.books = await dbAll('books');
   State.cards = await dbAll('cards');
+  State.notes = await dbAll('bookNotes');
 }
 function newCard(bookId,text,chapter,note){
   return { id:uid(), bookId, originalText:text, chapter:chapter||'', section:'', note:note||'',
     status:0, createdAt:iso(now()), lastReviewedAt:null, becameCanDoAt:null, becameCanTeachAt:null,
     nextReviewAt:null, reviewCount:0, reviewState:'none', isSettled:false };
+}
+function newBookNote(bookId,text,section){
+  return { id:uid(), bookId, text, section:section||'', createdAt:iso(now()), updatedAt:iso(now()) };
 }
 async function recordHistory(cardId,fromStatus,toStatus){
   if(fromStatus===toStatus) return;
@@ -450,7 +481,7 @@ function ring(percent,size=190,stroke=12){
     <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--ink)" stroke-width="${stroke}"
       stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}"/></svg>`;
 }
-function stepbar(status){ let s=''; for(let i=0;i<3;i++) s+=`<i class="${i<status?'on':''}"></i>`; return `<span class="stepbar">${s}</span>`; }
+function stepbar(status){ let s=''; for(let i=0;i<MAX_PT;i++) s+=`<i class="${i<status?'on':''}"></i>`; return `<span class="stepbar">${s}</span>`; }
 
 function renderHome(){
   const body=$('#home-body');
@@ -469,11 +500,9 @@ function renderHome(){
       <div class="ring-center"><div class="pct tnum ${om===null?'small':''}">${pct(om)}${om===null?'':'<span style="font-size:.5em">%</span>'}</div>
       <div class="cap">全体習熟度</div></div></div></div>
     <div class="counts">
-      <div class="count"><div class="n tnum">${cnt.unseen}</div><div class="l">未理解</div></div>
-      <div class="count"><div class="n tnum">${cnt.know}</div><div class="l">わかる</div></div>
+      <div class="count"><div class="n tnum">${cnt.undone}</div><div class="l">未達成</div></div>
       <div class="count"><div class="n tnum">${cnt.cando}</div><div class="l">できる</div></div>
-      <div class="count"><div class="n tnum">${cnt.teach}</div><div class="l">教えられる</div></div>
-    </div>`;
+      <div class="count"><div class="n tnum">${cnt.teach}</div><div class="l">教えられる</div></div></div>`;
   let list;
   if(picks.length===0){
     list=`<div class="empty" style="padding:30px 20px">いま意識する穴はありません。<br>新しい本を追加すると、また並びます。</div>`;
@@ -532,20 +561,29 @@ function cardRow(c){
     ${done?`<div class="meta">${done}</div>`:''}
   </div>`;
 }
-// 章（出典見出し）ごとに、初出順でゆるくグループ化
+// 章（出典見出し）ごとに、初出順でゆるくグループ化（カード用）
 function groupByChapter(cards){
   const order=[], map=new Map();
   for(const c of cards){ const k=c.chapter||''; if(!map.has(k)){ map.set(k,[]); order.push(k); } map.get(k).push(c); }
   return order.map(k=>({chapter:k, cards:map.get(k)}));
+}
+// セクション（見出し）ごとに、初出順でグループ化（要点用）
+function groupBySection(notes){
+  const order=[], map=new Map();
+  for(const n of notes){ const k=n.section||''; if(!map.has(k)){ map.set(k,[]); order.push(k); } map.get(k).push(n); }
+  return order.map(k=>({section:k, notes:map.get(k)}));
+}
+function noteRow(n){
+  return `<div class="knote" data-note="${n.id}"><div class="knote-txt">${esc(n.text)}</div></div>`;
 }
 function renderDetail(){
   State.bulk=null;
   const b=State.books.find(x=>x.id===State.detailBookId);
   const body=$('#detail-body');
   if(!b){ body.innerHTML=`<div class="empty">本が見つかりません</div>`; return; }
-  const cs=cardsOf(b.id); const cu=coverURL(b);
-  const filters=['all',0,1,2,3];
-  const flabel={all:'すべて',0:'未理解',1:'わかる',2:'できる',3:'教えられる'};
+  const cs=cardsOf(b.id); const notes=notesOf(b.id); const cu=coverURL(b);
+  const filters=['all',0,1,2];
+  const flabel={all:'すべて',0:'未達成',1:'できる',2:'教えられる'};
   const shown=cs.filter(c=>State.filter==='all'?true:c.status===State.filter);
   const head=`<div class="detail-head">
     ${cu?`<img class="cover" src="${cu}" alt="">`:`<div class="cover">表紙</div>`}
@@ -553,38 +591,50 @@ function renderDetail(){
     <div class="detail-metrics">
       <div class="metric"><div class="mv tnum">${pct(bookMastery(cs))}${bookMastery(cs)===null?'':'<span style="font-size:.55em">%</span>'}</div><div class="ml">習熟度</div></div>
       <div class="metric"><div class="mv tnum">${pct(practiceRate(cs))}${practiceRate(cs)===null?'':'<span style="font-size:.55em">%</span>'}</div><div class="ml">実践到達率</div></div>
-      <div class="metric"><div class="mv tnum">${cs.length}</div><div class="ml">カード</div></div>
+      <div class="metric"><div class="mv tnum">${cs.length}</div><div class="ml">身につける</div></div>
     </div>
     <div class="detail-actions"><button class="ghostbtn" id="add-single">＋ 項目を追加</button><button class="primary" id="add-bulk">まとめて追加</button></div>`;
-  let list;
-  if(cs.length===0){
-    list=`<div class="empty" style="padding:28px 18px"><div class="big">まだカードがありません</div>
-      読書メモをまとめて貼り付けて、身につけたい項目だけを選びましょう。
+
+  let body_html;
+  if(cs.length===0 && notes.length===0){
+    body_html=`<div class="empty" style="padding:28px 18px"><div class="big">まだ項目がありません</div>
+      読書メモをまとめて貼り付けて、身につけたいこと／本の要点に振り分けましょう。
       <div style="margin-top:18px"><button class="filebtn" id="empty-bulk">まとめて追加</button></div></div>`;
   } else {
-    const filterBar=`<div class="filters">${filters.map(f=>`<button class="chip ${State.filter===f?'on':''}" data-f="${f}">${flabel[f]}</button>`).join('')}</div>`;
-    let inner;
-    if(shown.length===0){ inner=`<div class="empty" style="padding:30px">該当するカードはありません</div>`; }
+    // ① 身につけたいこと（DO）
+    let doInner;
+    if(cs.length===0){ doInner=`<div class="sec-empty">まだありません。「まとめ」以外の項目を「身につける」にすると、ここに並びます。</div>`; }
     else{
-      inner=groupByChapter(shown).map(g=>
-        (g.chapter?`<div class="grouplabel">${esc(g.chapter)}</div>`:'')+g.cards.map(cardRow).join('')
-      ).join('');
+      const filterBar=`<div class="filters">${filters.map(f=>`<button class="chip ${State.filter===f?'on':''}" data-f="${f}">${flabel[f]}</button>`).join('')}</div>`;
+      let inner;
+      if(shown.length===0){ inner=`<div class="sec-empty">該当する項目はありません</div>`; }
+      else{ inner=groupByChapter(shown).map(g=>(g.chapter?`<div class="grouplabel">${esc(g.chapter)}</div>`:'')+g.cards.map(cardRow).join('')).join(''); }
+      doInner=filterBar+inner;
     }
-    list=filterBar+inner;
+    const doSec=`<div class="sec-h"><span>身につけたいこと</span><span class="sec-sub">DO</span></div>${doInner}`;
+    // ② この本の要点（KNOW）
+    let knowSec='';
+    if(notes.length){
+      const knowInner=groupBySection(notes).map(g=>(g.section?`<div class="grouplabel quiet">${esc(g.section)}</div>`:'')+g.notes.map(noteRow).join('')).join('');
+      knowSec=`<div class="sec-h know"><span>この本の要点</span><span class="sec-sub">KNOW</span></div>${knowInner}`;
+    }
+    body_html=doSec+knowSec;
   }
   const del=`<div style="margin:24px 0 8px"><button class="textbtn dangerbtn" id="del-book">この本を削除</button></div>`;
-  body.innerHTML=head+list+del;
+  body.innerHTML=head+body_html+del;
   $('#add-single').addEventListener('click',renderSingleAdd);
   $('#add-bulk').addEventListener('click',renderBulkAdd);
   if($('#empty-bulk')) $('#empty-bulk').addEventListener('click',renderBulkAdd);
   body.querySelectorAll('.chip').forEach(el=>el.addEventListener('click',()=>{ const v=el.dataset.f; State.filter=v==='all'?'all':Number(v); renderDetail(); }));
   body.querySelectorAll('[data-card]').forEach(el=>el.addEventListener('click',()=>openCard(el.dataset.card)));
+  body.querySelectorAll('[data-note]').forEach(el=>el.addEventListener('click',()=>openNote(el.dataset.note)));
   $('#del-book').addEventListener('click',()=>confirmDeleteBook(b));
 }
 async function confirmDeleteBook(b){
-  if(!confirm(`「${b.title}」と、その学習カードをすべて削除します。よろしいですか？`)) return;
+  if(!confirm(`「${b.title}」と、その項目（身につけたいこと・本の要点）をすべて削除します。よろしいですか？`)) return;
   const cs=cardsOf(b.id);
   for(const c of cs){ const hist=await dbByIndex('statusHistory','cardId',c.id); for(const h of hist) await dbDel('statusHistory',h.id); await dbDel('cards',c.id); }
+  for(const n of notesOf(b.id)){ await dbDel('bookNotes',n.id); }
   await dbDel('books',b.id);
   if(coverURLs.has(b.id)){ URL.revokeObjectURL(coverURLs.get(b.id)); coverURLs.delete(b.id); }
   await loadAll(); toast('削除しました'); show('books');
@@ -605,8 +655,8 @@ function openCard(cardId){
   const due=isReviewDue(c,now());
   const review = due ? `<div class="review-prompt"><div class="q">今もできる？</div>
     <div class="row"><button class="yes" data-rev="yes">はい</button><button class="no" data-rev="no">いいえ</button></div>
-    <div class="madeon">いいえ を選ぶと「わかる」に戻ります</div></div>` : '';
-  const opts=[0,1,2,3].map(s=>`<div class="status-opt ${c.status===s?'cur':''}" data-set="${s}">
+    <div class="madeon">いいえ を選ぶと「未達成」に戻ります</div></div>` : '';
+  const opts=[0,1,2].map(s=>`<div class="status-opt ${c.status===s?'cur':''}" data-set="${s}">
     <div class="so-l"><div class="so-t">${STATUS_LABEL[s]}</div><div class="so-d">${STATUS_DESC[s]}</div></div>
     <div class="so-c"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></div></div>`).join('');
   const made=c.becameCanDoAt?`<div class="madeon">できるになった日 ${fmtDate(c.becameCanDoAt)}${c.becameCanTeachAt?`　教えられるになった日 ${fmtDate(c.becameCanTeachAt)}`:''}</div>`:'';
@@ -614,12 +664,37 @@ function openCard(cardId){
   const noteEdit=`<div class="note-edit">
     <label class="note-l">自分の言葉・具体例（任意）</label>
     <textarea id="card-note" class="ta" rows="3" placeholder="例：スタッフから『みんなそう言っています』と聞いたら、何人なのか確認する">${esc(c.note||'')}</textarea>
-    <button class="ghostbtn" id="note-save">メモを保存</button></div>`;
+    <button class="ghostbtn" id="note-save">メモを保存</button></div>
+    <div class="move-row"><button class="textbtn" id="to-note">この本の要点へ移動</button></div>`;
   openSheet(`<div class="sbk">${esc(b?b.title:'')}</div>${chap}<div class="stxt">${esc(c.originalText)}</div>
     ${review}<div class="status-opts">${opts}</div>${made}${noteEdit}`);
   $('#sheet').querySelectorAll('[data-set]').forEach(el=>el.addEventListener('click',()=>changeStatus(cardId,Number(el.dataset.set))));
   $('#sheet').querySelectorAll('[data-rev]').forEach(el=>el.addEventListener('click',()=>doReview(cardId,el.dataset.rev==='yes')));
   $('#note-save').addEventListener('click',()=>saveNote(cardId));
+  $('#to-note').addEventListener('click',()=>moveCardToNote(cardId));
+}
+// 本の要点シート（状態なし・「身につけたいことへ移動」）
+function openNote(noteId){
+  const n=State.notes.find(x=>x.id===noteId); if(!n) return;
+  const b=State.books.find(x=>x.id===n.bookId);
+  const sec=n.section?`<div class="scard-chap">${esc(n.section)}</div>`:'';
+  openSheet(`<div class="sbk">${esc(b?b.title:'')}<span class="sbk-tag">この本の要点</span></div>${sec}<div class="stxt">${esc(n.text)}</div>
+    <div class="move-row"><button class="primary" id="to-card">身につけたいことへ移動</button></div>
+    <div class="hintline" style="text-align:center;margin-top:8px">移動すると「未達成」から追跡を始めます。文章は消えません。</div>`);
+  $('#to-card').addEventListener('click',()=>moveNoteToCard(noteId));
+}
+async function moveCardToNote(cardId){
+  const c=State.cards.find(x=>x.id===cardId); if(!c) return;
+  await dbPut('bookNotes',newBookNote(c.bookId,c.originalText,c.chapter||''));
+  const hist=await dbByIndex('statusHistory','cardId',c.id); for(const h of hist) await dbDel('statusHistory',h.id);
+  await dbDel('cards',c.id);
+  closeSheet(); await loadAll(); rerenderCurrent(); toast('本の要点へ移動しました');
+}
+async function moveNoteToCard(noteId){
+  const n=State.notes.find(x=>x.id===noteId); if(!n) return;
+  await dbPut('cards',newCard(n.bookId,n.text,n.section||'',''));   // 初期状態＝未達成
+  await dbDel('bookNotes',n.id);
+  closeSheet(); await loadAll(); rerenderCurrent(); toast('身につけたいことへ移動しました');
 }
 async function changeStatus(cardId,s){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
@@ -631,7 +706,7 @@ async function doReview(cardId,yes){
   const from=c.status; answerReview(c,yes,now());
   if(from!==c.status) await recordHistory(cardId,from,c.status);
   await dbPut('cards',c); closeSheet(); rerenderCurrent();
-  toast(yes ? (c.isSettled?'定着として確認しました':'次回は30日後に確認します') : 'わかる に戻しました');
+  toast(yes ? (c.isSettled?'定着として確認しました':'次回は30日後に確認します') : '未達成 に戻しました');
 }
 async function saveNote(cardId){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
@@ -692,13 +767,21 @@ async function createBook(){
    ・その他の行は学習カード候補（初期は選択済み）
 ========================================================= */
 function parseNotes(text){
-  const headRe=/^\s*第\s*[0-9０-９一二三四五六七八九十百]+\s*[章部編節]|^\s*(?:まとめ|読書メモ)(?:\s|[:：]|$)|^\s*(?:Chapter|CHAPTER|Part|PART)\b/;
-  const out=[]; let heading='';
+  const chapterRe=/^\s*第\s*[0-9０-９一二三四五六七八九十百]+\s*[章部編節]|^\s*(?:Chapter|CHAPTER|Part|PART)\b/;
+  const summaryRe=/^\s*(まとめ|読書メモ)(?:[\s:：]+(.*))?$/;
+  const out=[]; let heading=''; let summaryMode=false;
+  const pushItem=(t,h,track)=>{ if(t && t.trim()) out.push({type:'item',text:t.trim(),heading:h||'',track:!!track}); };
   for(const raw of (text||'').split(/\r?\n/)){
     const line=raw.trim();
     if(!line) continue;                                   // 空行は区切り
-    if(headRe.test(line)){ heading=line; out.push({type:'head',text:line}); continue; }
-    out.push({type:'item',text:line,heading,checked:true});
+    const sm=line.match(summaryRe);
+    if(sm){                                               // 「まとめ」「読書メモ」＝見出し。配下は初期OFF（本の要点）
+      heading=sm[1]; summaryMode=true; out.push({type:'head',text:heading,kind:'summary'});
+      if(sm[2] && sm[2].trim()) pushItem(sm[2], heading, false);   // 同一行の残りは要点として1項目化
+      continue;
+    }
+    if(chapterRe.test(line)){ heading=line; summaryMode=false; out.push({type:'head',text:line,kind:'chapter'}); continue; }
+    pushItem(line, heading, !summaryMode);                // 章配下/見出し無し＝初期ON、まとめ配下＝初期OFF
   }
   return out;
 }
@@ -734,8 +817,8 @@ function renderBulkAdd(){
   body.innerHTML=`
     <div class="subhead">${esc(b?b.title:'')}<span>まとめて追加</span></div>
     <div class="field"><label>読書メモを貼り付け</label>
-      <textarea id="b-ta" class="ta" rows="13" placeholder="本を読みながら書いたメモを、そのまま貼り付けます。&#10;第1章 …&#10;身につけたい考え方&#10;…"></textarea>
-      <div class="hintline">1行が1項目になります。「第1章 …」で始まる行は見出しとして扱い、カードにはしません。</div></div>
+      <textarea id="b-ta" class="ta" rows="13" placeholder="本を読みながら書いたメモを、そのまま貼り付けます。&#10;第1章 …&#10;身につけたい考え方&#10;まとめ&#10;覚えておきたい要点 …"></textarea>
+      <div class="hintline">1行が1項目になります。「第1章 …」「まとめ」「読書メモ」で始まる行は見出しとして扱い、カードにはしません。</div></div>
     <button class="ghostbtn" id="b-back">戻る</button>
     <button class="primary" id="b-extract" disabled>項目を抽出</button>`;
   const upd=()=>{ const btn=$('#b-extract'); if(btn) btn.disabled=!$('#b-ta').value.trim(); };
@@ -743,44 +826,52 @@ function renderBulkAdd(){
   $('#b-back').addEventListener('click',renderDetail);
   $('#b-extract').addEventListener('click',()=>{ State.bulk=parseNotes($('#b-ta').value); renderBulkCandidates(); });
 }
-function bulkCount(){ return (State.bulk||[]).filter(c=>c.type==='item' && c.checked && c.text.trim()).length; }
+function bulkTrackCount(){ return (State.bulk||[]).filter(c=>c.type==='item' && c.track && c.text.trim()).length; }
+function bulkNoteCount(){ return (State.bulk||[]).filter(c=>c.type==='item' && !c.track && c.text.trim()).length; }
 function renderBulkCandidates(){
   const body=$('#detail-body');
   const rows=State.bulk.map((c,i)=>{
     if(c.type==='head') return `<div class="grouplabel">${esc(c.text)}</div>`;
-    return `<div class="cand" data-i="${i}">
-      <div class="check ${c.checked?'on':''}" data-check="${i}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></div>
-      <div class="grow"><input class="ce" data-text="${i}" value="${esc(c.text)}"></div></div>`;
+    return `<div class="cand ${c.track?'':'asnote'}" data-i="${i}">
+      <div class="check ${c.track?'on':''}" data-check="${i}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></div>
+      <div class="grow"><input class="ce" data-text="${i}" value="${esc(c.text)}">
+        <div class="cand-tag">${c.track?'身につける':'本の要点として保存'}</div></div></div>`;
   }).join('');
   body.innerHTML=`
-    <div class="selbar"><span id="sel-count" class="tnum">選択 0 件</span>
-      <span class="selbar-links"><button class="textbtn" id="sel-all">全選択</button><button class="textbtn" id="sel-none">全解除</button></span></div>
-    <div class="hintline" style="margin:2px 2px 12px">本を読んで<b>自分に残したい</b>ものだけ残してください。不要な行はチェックを外し、長い文はその場で短くできます。</div>
+    <div class="selbar"><span id="sel-count" class="tnum">身につける 0</span>
+      <span class="selbar-links"><button class="textbtn" id="sel-all">すべて身につける</button><button class="textbtn" id="sel-none">すべて要点へ</button></span></div>
+    <div class="hintline" style="margin:2px 2px 12px">チェックした項目を<b>身につけたいこと</b>として追跡します。外した項目も消えず<b>この本の要点</b>として保存されます。</div>
     <div id="cand-list">${rows}</div>
     <button class="ghostbtn" id="b-back2">戻る</button>
-    <button class="primary" id="b-add" disabled>選択した項目を追加</button>`;
+    <button class="primary" id="b-add">この内容で保存</button>`;
   body.querySelectorAll('[data-check]').forEach(el=>el.addEventListener('click',()=>{
-    const i=+el.dataset.check; State.bulk[i].checked=!State.bulk[i].checked;
-    el.classList.toggle('on',State.bulk[i].checked); updateBulkUI();
+    const i=+el.dataset.check; State.bulk[i].track=!State.bulk[i].track;
+    const row=el.closest('.cand'); el.classList.toggle('on',State.bulk[i].track);
+    if(row){ row.classList.toggle('asnote',!State.bulk[i].track); const tag=row.querySelector('.cand-tag'); if(tag) tag.textContent=State.bulk[i].track?'身につける':'本の要点として保存'; }
+    updateBulkUI();
   }));
   body.querySelectorAll('[data-text]').forEach(el=>el.addEventListener('input',e=>{ State.bulk[+el.dataset.text].text=e.target.value; updateBulkUI(); }));
-  $('#sel-all').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.checked=true; }); renderBulkCandidates(); });
-  $('#sel-none').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.checked=false; }); renderBulkCandidates(); });
+  $('#sel-all').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.track=true; }); renderBulkCandidates(); });
+  $('#sel-none').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.track=false; }); renderBulkCandidates(); });
   $('#b-back2').addEventListener('click',renderBulkAdd);
   $('#b-add').addEventListener('click',addBulk);
   updateBulkUI();
 }
 function updateBulkUI(){
-  const n=bulkCount();
-  const cnt=$('#sel-count'); if(cnt) cnt.textContent=`選択 ${n} 件`;
-  const btn=$('#b-add'); if(btn){ btn.disabled=n===0; btn.textContent='選択した項目を追加'+(n?`（${n}）`:''); }
+  const t=bulkTrackCount(), m=bulkNoteCount();
+  const cnt=$('#sel-count'); if(cnt) cnt.textContent=`身につける ${t}・要点 ${m}`;
+  const btn=$('#b-add'); if(btn){ btn.disabled=(t+m)===0; }
 }
 async function addBulk(){
-  const items=(State.bulk||[]).filter(c=>c.type==='item' && c.checked && c.text.trim());
+  const items=(State.bulk||[]).filter(c=>c.type==='item' && c.text.trim());
   if(!items.length) return;
-  for(const it of items){ await dbPut('cards',newCard(State.detailBookId,it.text.trim(),it.heading||'','')); }
+  let nCard=0,nNote=0;
+  for(const it of items){
+    if(it.track){ await dbPut('cards',newCard(State.detailBookId,it.text.trim(),it.heading||'','')); nCard++; }
+    else{ await dbPut('bookNotes',newBookNote(State.detailBookId,it.text.trim(),it.heading||'')); nNote++; }
+  }
   State.bulk=null;
-  await loadAll(); renderDetail(); toast(`${items.length}件を追加しました`);
+  await loadAll(); renderDetail(); toast(`身につけたいこと${nCard}件・本の要点${nNote}件を保存しました`);
 }
 
 /* =========================================================
@@ -790,7 +881,7 @@ $('#btn-settings').addEventListener('click',openSettings);
 async function openSettings(){
   let persisted=false; try{ persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false; }catch(_){}
   openSheet(`<div class="stxt" style="margin:2px 0 14px">設定</div>
-    <div class="settings-item"><div>バックアップを書き出す<div class="sub">本・カード・履歴・日付・表紙をJSONで保存</div></div>
+    <div class="settings-item"><div>バックアップを書き出す<div class="sub">本・身につけたいこと・本の要点・履歴・表紙をJSONで保存</div></div>
       <button class="filebtn" id="exp">書き出す</button></div>
     <div class="settings-item"><div>バックアップを読み込む<div class="sub">現在のデータを置き換えます</div></div>
       <label class="filebtn">読み込む<input type="file" accept="application/json,.json" id="imp" hidden></label></div>
@@ -802,9 +893,9 @@ async function openSettings(){
   $('#persist').addEventListener('click',async()=>{ try{ const r=await navigator.storage.persist(); toast(r?'永続化を有効にしました':'ブラウザが未対応の可能性があります'); }catch(_){ toast('この環境では設定できません'); } });
 }
 async function exportBackup(){
-  const books=await dbAll('books'), cards=await dbAll('cards'), history=await dbAll('statusHistory');
+  const books=await dbAll('books'), cards=await dbAll('cards'), history=await dbAll('statusHistory'), bookNotes=await dbAll('bookNotes');
   const booksOut=[]; for(const b of books){ booksOut.push({ ...b, coverBlob:undefined, cover: await blobToDataURL(b.coverBlob) }); }
-  const payload={ app:'FlashBooks', schemaVersion:1, exportedAt:new Date().toISOString(), books:booksOut, cards, statusHistory:history };
+  const payload={ app:'FlashBooks', schemaVersion:2, exportedAt:new Date().toISOString(), books:booksOut, cards, statusHistory:history, bookNotes };
   const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});
   const d=new Date(); const name=`flashbooks-backup-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`;
   const url=URL.createObjectURL(blob); const link=document.createElement('a'); link.href=url; link.download=name; link.click();
@@ -813,12 +904,16 @@ async function exportBackup(){
 async function importBackup(e){
   const f=e.target.files[0]; if(!f) return;
   let obj; try{ obj=JSON.parse(await f.text()); }catch(_){ toast('ファイルを読み込めませんでした'); return; }
-  if(!obj || obj.app!=='FlashBooks' || obj.schemaVersion!==1 || !Array.isArray(obj.books) || !Array.isArray(obj.cards)){ toast('対応していない形式です'); return; }
+  const okSchema = obj && obj.app==='FlashBooks' && (obj.schemaVersion===1||obj.schemaVersion===2) && Array.isArray(obj.books) && Array.isArray(obj.cards);
+  if(!okSchema || (obj.bookNotes!==undefined && !Array.isArray(obj.bookNotes))){ toast('対応していない形式です'); return; }
   if(!confirm('現在のデータをすべて置き換えます。よろしいですか？')) return;
-  await dbClear('books'); await dbClear('cards'); await dbClear('statusHistory');
+  await dbClear('books'); await dbClear('cards'); await dbClear('statusHistory'); await dbClear('bookNotes');
   for(const b of obj.books){ const book={ id:b.id, title:b.title, author:b.author||'', coverBlob:dataURLtoBlob(b.cover), createdAt:b.createdAt, updatedAt:b.updatedAt||b.createdAt }; await dbPut('books',book); }
-  for(const c of obj.cards) await dbPut('cards',c);
+  // 旧v1バックアップのカードは status を新3段階へ移行（v2はそのまま）
+  const migrate = obj.schemaVersion===1;
+  for(const c of obj.cards){ const card={ ...c }; if(card.note===undefined) card.note=''; if(migrate) card.status=migrateStatus(card.status); await dbPut('cards',card); }
   if(Array.isArray(obj.statusHistory)) for(const h of obj.statusHistory) await dbPut('statusHistory',h);
+  if(Array.isArray(obj.bookNotes)) for(const n of obj.bookNotes) await dbPut('bookNotes',n);
   for(const u of coverURLs.values()) URL.revokeObjectURL(u); coverURLs.clear();
   await loadAll(); toast('復元しました'); closeSheet(); show('home');
 }
