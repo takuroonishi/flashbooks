@@ -1,8 +1,8 @@
 /* FlashBooks Service Worker
    - アプリ本体（app shell）を事前キャッシュ → オフライン起動
-   - Tesseract等の外部アセットは初回取得後にランタイムキャッシュ
+   - 外部アセットに依存せず完全自己完結（オフライン）
    - IndexedDB のデータには一切触れない（更新でデータは消えない）           */
-const VERSION = 'fb-v1';
+const VERSION = 'fb-v3';
 const SHELL = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 
@@ -57,7 +57,7 @@ self.addEventListener('fetch', (e) => {
       )
     );
   } else {
-    // 外部資産（Tesseract CDN・言語データ等）：取得できたらランタイムキャッシュ、次回以降オフライン可
+    // 外部資産：取得できたらランタイムキャッシュ（現状この経路は基本使われない＝完全オフライン）
     e.respondWith(
       caches.match(req).then((hit) =>
         hit || fetch(req).then((res) => {

@@ -121,8 +121,6 @@ input,textarea{font-family:inherit;color:inherit;}
 .filebtn{display:inline-flex;align-items:center;gap:8px;font-size:15px;padding:12px 16px;
   border-radius:12px;background:var(--hair2);color:var(--ink);font-weight:500;}
 .filebtn:active{opacity:.7;}
-.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
-.thumbs img{width:74px;height:100px;object-fit:cover;border-radius:8px;border:1px solid var(--hair);}
 .cover-preview{width:88px;height:126px;object-fit:cover;border-radius:10px;border:1px solid var(--hair);margin-top:12px;}
 
 .cand{display:flex;gap:12px;align-items:flex-start;padding:12px 4px;border-bottom:1px solid var(--hair2);}
@@ -131,11 +129,31 @@ input,textarea{font-family:inherit;color:inherit;}
   display:flex;align-items:center;justify-content:center;color:var(--paper);}
 .check.on{background:var(--ink);border-color:var(--ink);}
 .cand .grow{flex:1;min-width:0;}
-.cand.chapter .ci{font-size:12px;color:var(--muted);font-weight:600;padding:2px 0;}
 .cand input.ce{width:100%;font-size:15.5px;line-height:1.5;padding:8px 10px;border-radius:9px;
   background:var(--surface);border:1px solid var(--hair);outline:none;}
-.cand .chlabel{font-size:11px;color:var(--faint);margin:5px 2px 0;}
-.ocrbox{position:relative;}
+.selbar{position:sticky;top:0;z-index:5;display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+  padding:12px 2px;margin:0 -2px 2px;background:var(--paper);border-bottom:1px solid var(--hair2);}
+.selbar #sel-count{font-size:17px;font-weight:700;}
+.selbar .selhint{font-size:12px;color:var(--muted);}
+.selbar-links{display:flex;gap:14px;}
+.selbar-links .textbtn{width:auto;padding:0;font-size:13px;}
+.sel-warn{font-size:13px;line-height:1.6;color:var(--ink);background:var(--hair2);
+  border-radius:12px;padding:12px 14px;margin:10px 0 0;}
+.detail-actions{display:flex;gap:10px;margin:2px 0 16px;}
+.detail-actions button{flex:1;margin:0;}
+.grouplabel{font-size:12.5px;font-weight:700;letter-spacing:.02em;color:var(--muted);
+  margin:20px 2px 8px;padding-bottom:6px;border-bottom:1px solid var(--hair2);}
+.grouplabel:first-child{margin-top:4px;}
+.ta{width:100%;font-size:16px;line-height:1.7;padding:14px;border-radius:12px;
+  background:var(--surface);border:1px solid var(--hair);outline:none;resize:vertical;box-sizing:border-box;}
+.subhead{font-size:15px;font-weight:700;margin:2px 2px 16px;}
+.subhead span{display:block;font-size:12px;font-weight:500;color:var(--muted);margin-top:2px;}
+.card-note{font-size:13px;line-height:1.6;color:var(--muted);margin-top:6px;
+  padding-left:10px;border-left:2px solid var(--hair2);}
+.scard-chap{font-size:12px;color:var(--muted);margin:-4px 0 8px;}
+.note-edit{margin-top:22px;padding-top:18px;border-top:1px solid var(--hair2);}
+.note-edit .note-l{display:block;font-size:12px;color:var(--muted);margin-bottom:8px;}
+.note-edit .ghostbtn{margin-top:10px;}
 
 /* ---- primary button ---- */
 .primary{position:sticky;bottom:calc(var(--tab-h) + 10px);width:100%;font-size:17px;font-weight:600;
@@ -198,7 +216,6 @@ input,textarea{font-family:inherit;color:inherit;}
   background:var(--ink);color:var(--paper);font-size:14px;padding:11px 18px;border-radius:999px;
   opacity:0;transition:.25s;z-index:80;pointer-events:none;white-space:nowrap;}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
-.progress{margin:16px 0;font-size:13px;color:var(--muted);text-align:center;}
 .bar{height:4px;background:var(--hair);border-radius:2px;overflow:hidden;margin-top:8px;}
 .bar > i{display:block;height:100%;background:var(--ink);width:0;transition:width .2s;}
 
@@ -264,7 +281,6 @@ input,textarea{font-family:inherit;color:inherit;}
 <div class="sheet" id="sheet"></div>
 <div class="toast" id="toast"></div>
 
-<!-- Tesseract は初回のOCR時にのみ動的読み込み（普段の起動には不要） -->
 <script>
 "use strict";
 /* =========================================================
@@ -362,7 +378,7 @@ function dbByIndex(store,index,val){ return idbReq(tx(store,'readonly').index(in
 /* =========================================================
    アプリ状態
 ========================================================= */
-const State = { books:[], cards:[], view:'home', detailBookId:null, filter:'all', add:null };
+const State = { books:[], cards:[], view:'home', detailBookId:null, filter:'all', add:null, bulk:null };
 const $ = s => document.querySelector(s);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-'+Date.now()+'-'+Math.random().toString(36).slice(2));
 const now = () => Date.now();
@@ -375,8 +391,8 @@ async function loadAll(){
   State.books = await dbAll('books');
   State.cards = await dbAll('cards');
 }
-function newCard(bookId,text,chapter,section){
-  return { id:uid(), bookId, originalText:text, chapter:chapter||'', section:section||'',
+function newCard(bookId,text,chapter,note){
+  return { id:uid(), bookId, originalText:text, chapter:chapter||'', section:'', note:note||'',
     status:0, createdAt:iso(now()), lastReviewedAt:null, becameCanDoAt:null, becameCanTeachAt:null,
     nextReviewAt:null, reviewCount:0, reviewState:'none', isSettled:false };
 }
@@ -396,16 +412,6 @@ async function compressCover(file,max=1200,q=0.72){
   const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
   cv.getContext('2d').drawImage(im,0,0,w,h);
   return await new Promise(r=>cv.toBlob(r,'image/jpeg',q));
-}
-async function preprocessForOcr(file,minW=1100){
-  const im=await fileToImage(file); let {width:w,height:h}=im;
-  const sc = w<minW ? minW/w : 1; w=Math.round(w*sc); h=Math.round(h*sc);
-  const cv=document.createElement('canvas'); cv.width=w; cv.height=h;
-  const ctx=cv.getContext('2d'); ctx.drawImage(im,0,0,w,h);
-  const d=ctx.getImageData(0,0,w,h), a=d.data;
-  for(let i=0;i<a.length;i+=4){ const g=0.299*a[i]+0.587*a[i+1]+0.114*a[i+2]; a[i]=a[i+1]=a[i+2]=g; }
-  ctx.putImageData(d,0,0);
-  return cv;
 }
 function blobToDataURL(blob){ return new Promise((res,rej)=>{ if(!blob) return res(null);
   const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(blob); }); }
@@ -494,7 +500,7 @@ function renderBooks(){
   const body=$('#books-body');
   if(State.books.length===0){
     body.innerHTML=`<div class="empty"><div class="big">本がありません</div>
-      「追加」から、読んだ本の目次を登録できます。</div>`; return;
+      「追加」から本を登録し、読書メモを貼り付けて項目を作れます。</div>`; return;
   }
   const rows=[...State.books].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).map(b=>{
     const cs=cardsOf(b.id); const cu=coverURL(b);
@@ -514,7 +520,26 @@ function renderBooks(){
 /* =========================================================
    BOOK DETAIL
 ========================================================= */
+function cardRow(c){
+  const due=isReviewDue(c,now());
+  const done=c.becameCanDoAt?`<span class="status-tag">できるになった日 ${fmtDate(c.becameCanDoAt)}</span>`:'';
+  const note=c.note?`<div class="card-note">${esc(c.note)}</div>`:'';
+  return `<div class="card" data-card="${c.id}">
+    <div class="txt">${esc(c.originalText)}</div>
+    ${note}
+    <div class="meta">${stepbar(c.status)}
+      <span class="status-tag">${due?'<span class="due-dot"></span> 再確認':STATUS_LABEL[c.status]}${c.isSettled?'・定着':''}</span></div>
+    ${done?`<div class="meta">${done}</div>`:''}
+  </div>`;
+}
+// 章（出典見出し）ごとに、初出順でゆるくグループ化
+function groupByChapter(cards){
+  const order=[], map=new Map();
+  for(const c of cards){ const k=c.chapter||''; if(!map.has(k)){ map.set(k,[]); order.push(k); } map.get(k).push(c); }
+  return order.map(k=>({chapter:k, cards:map.get(k)}));
+}
 function renderDetail(){
+  State.bulk=null;
   const b=State.books.find(x=>x.id===State.detailBookId);
   const body=$('#detail-body');
   if(!b){ body.innerHTML=`<div class="empty">本が見つかりません</div>`; return; }
@@ -530,23 +555,28 @@ function renderDetail(){
       <div class="metric"><div class="mv tnum">${pct(practiceRate(cs))}${practiceRate(cs)===null?'':'<span style="font-size:.55em">%</span>'}</div><div class="ml">実践到達率</div></div>
       <div class="metric"><div class="mv tnum">${cs.length}</div><div class="ml">カード</div></div>
     </div>
-    <div class="filters">${filters.map(f=>`<button class="chip ${State.filter===f?'on':''}" data-f="${f}">${flabel[f]}</button>`).join('')}</div>`;
+    <div class="detail-actions"><button class="ghostbtn" id="add-single">＋ 項目を追加</button><button class="primary" id="add-bulk">まとめて追加</button></div>`;
   let list;
-  if(shown.length===0){ list=`<div class="empty" style="padding:30px">該当するカードはありません</div>`; }
-  else{
-    list=shown.map(c=>{
-      const due=isReviewDue(c,now());
-      const done=c.becameCanDoAt?`<span class="status-tag">できるになった日 ${fmtDate(c.becameCanDoAt)}</span>`:'';
-      return `<div class="card" data-card="${c.id}">
-        <div class="txt">${esc(c.originalText)}</div>
-        <div class="meta">${stepbar(c.status)}
-          <span class="status-tag">${due?'<span class="due-dot"></span> 再確認':STATUS_LABEL[c.status]}${c.isSettled?'・定着':''}</span></div>
-        ${done?`<div class="meta">${done}</div>`:''}
-      </div>`;
-    }).join('');
+  if(cs.length===0){
+    list=`<div class="empty" style="padding:28px 18px"><div class="big">まだカードがありません</div>
+      読書メモをまとめて貼り付けて、身につけたい項目だけを選びましょう。
+      <div style="margin-top:18px"><button class="filebtn" id="empty-bulk">まとめて追加</button></div></div>`;
+  } else {
+    const filterBar=`<div class="filters">${filters.map(f=>`<button class="chip ${State.filter===f?'on':''}" data-f="${f}">${flabel[f]}</button>`).join('')}</div>`;
+    let inner;
+    if(shown.length===0){ inner=`<div class="empty" style="padding:30px">該当するカードはありません</div>`; }
+    else{
+      inner=groupByChapter(shown).map(g=>
+        (g.chapter?`<div class="grouplabel">${esc(g.chapter)}</div>`:'')+g.cards.map(cardRow).join('')
+      ).join('');
+    }
+    list=filterBar+inner;
   }
   const del=`<div style="margin:24px 0 8px"><button class="textbtn dangerbtn" id="del-book">この本を削除</button></div>`;
   body.innerHTML=head+list+del;
+  $('#add-single').addEventListener('click',renderSingleAdd);
+  $('#add-bulk').addEventListener('click',renderBulkAdd);
+  if($('#empty-bulk')) $('#empty-bulk').addEventListener('click',renderBulkAdd);
   body.querySelectorAll('.chip').forEach(el=>el.addEventListener('click',()=>{ const v=el.dataset.f; State.filter=v==='all'?'all':Number(v); renderDetail(); }));
   body.querySelectorAll('[data-card]').forEach(el=>el.addEventListener('click',()=>openCard(el.dataset.card)));
   $('#del-book').addEventListener('click',()=>confirmDeleteBook(b));
@@ -580,10 +610,16 @@ function openCard(cardId){
     <div class="so-l"><div class="so-t">${STATUS_LABEL[s]}</div><div class="so-d">${STATUS_DESC[s]}</div></div>
     <div class="so-c"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></div></div>`).join('');
   const made=c.becameCanDoAt?`<div class="madeon">できるになった日 ${fmtDate(c.becameCanDoAt)}${c.becameCanTeachAt?`　教えられるになった日 ${fmtDate(c.becameCanTeachAt)}`:''}</div>`:'';
-  openSheet(`<div class="sbk">${esc(b?b.title:'')}</div><div class="stxt">${esc(c.originalText)}</div>
-    ${review}<div class="status-opts">${opts}</div>${made}`);
+  const chap=c.chapter?`<div class="scard-chap">${esc(c.chapter)}</div>`:'';
+  const noteEdit=`<div class="note-edit">
+    <label class="note-l">自分の言葉・具体例（任意）</label>
+    <textarea id="card-note" class="ta" rows="3" placeholder="例：スタッフから『みんなそう言っています』と聞いたら、何人なのか確認する">${esc(c.note||'')}</textarea>
+    <button class="ghostbtn" id="note-save">メモを保存</button></div>`;
+  openSheet(`<div class="sbk">${esc(b?b.title:'')}</div>${chap}<div class="stxt">${esc(c.originalText)}</div>
+    ${review}<div class="status-opts">${opts}</div>${made}${noteEdit}`);
   $('#sheet').querySelectorAll('[data-set]').forEach(el=>el.addEventListener('click',()=>changeStatus(cardId,Number(el.dataset.set))));
   $('#sheet').querySelectorAll('[data-rev]').forEach(el=>el.addEventListener('click',()=>doReview(cardId,el.dataset.rev==='yes')));
+  $('#note-save').addEventListener('click',()=>saveNote(cardId));
 }
 async function changeStatus(cardId,s){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
@@ -597,21 +633,23 @@ async function doReview(cardId,yes){
   await dbPut('cards',c); closeSheet(); rerenderCurrent();
   toast(yes ? (c.isSettled?'定着として確認しました':'次回は30日後に確認します') : 'わかる に戻しました');
 }
+async function saveNote(cardId){
+  const c=State.cards.find(x=>x.id===cardId); if(!c) return;
+  const ta=$('#card-note'); if(!ta) return;
+  c.note=(ta.value||'').trim(); await dbPut('cards',c);
+  closeSheet(); rerenderCurrent(); toast('メモを保存しました');
+}
 function rerenderCurrent(){ if(State.view==='home') renderHome(); else if(State.view==='detail') renderDetail(); else if(State.view==='books') renderBooks(); }
 
 /* =========================================================
-   ADD（本の追加 → OCR → 候補選択 → 登録）
+   ADD（本を作成 → BOOK DETAIL で項目を追加）
 ========================================================= */
-function resetAdd(){ State.add={ title:'', author:'', coverBlob:null, coverURL:null, ocrFiles:[], ocrURLs:[], candidates:null, busy:false }; }
+function resetAdd(){ State.add={ title:'', author:'', coverBlob:null, coverURL:null }; }
 function renderAdd(){
   if(!State.add) resetAdd();
   const a=State.add;
   const body=$('#add-body');
-  const thumbs = a.ocrURLs.length ? `<div class="thumbs">${a.ocrURLs.map(u=>`<img src="${u}" alt="目次画像">`).join('')}</div>` : '';
   const coverP = a.coverURL ? `<img class="cover-preview" src="${a.coverURL}" alt="表紙">` : '';
-
-  if(a.candidates){ renderCandidates(); return; }
-
   body.innerHTML=`
     <div class="field"><label>タイトル</label>
       <input type="text" id="in-title" value="${esc(a.title)}" placeholder="本のタイトル" autocomplete="off"></div>
@@ -620,154 +658,130 @@ function renderAdd(){
     <div class="field"><label>表紙（任意）</label>
       <label class="filebtn">写真を選ぶ<input type="file" accept="image/*" id="in-cover" hidden></label>
       ${coverP}</div>
-    <div class="field"><label>目次の写真（複数可）</label>
-      <label class="filebtn">目次を撮影・選択<input type="file" accept="image/*" multiple id="in-toc" hidden></label>
-      <div class="hintline">目次ページを撮るか写真から選びます。読み取り後に文字を修正できます。<br>登録が終わるまで元の画像は残るので、読み取り結果と見比べられます。</div>
-      ${thumbs}</div>
-    <button class="ghostbtn" id="btn-manual">画像を使わず、目次を手入力する</button>
-    <button class="primary" id="btn-ocr" ${a.ocrFiles.length?'':'disabled'}>目次を読み取る</button>
+    <button class="primary" id="btn-create" ${a.title.trim()?'':'disabled'}>この本を追加</button>
+    <div class="hintline" style="text-align:center;margin-top:10px">追加すると本の画面が開きます。そこで「まとめて追加」に読書メモを貼り付けます。</div>
   `;
-  $('#in-title').addEventListener('input',e=>a.title=e.target.value);
+  $('#in-title').addEventListener('input',e=>{ a.title=e.target.value; const b=$('#btn-create'); if(b) b.disabled=!a.title.trim(); });
   $('#in-author').addEventListener('input',e=>a.author=e.target.value);
   $('#in-cover').addEventListener('change',onCover);
-  $('#in-toc').addEventListener('change',onToc);
-  $('#btn-ocr').addEventListener('click',runOcr);
-  $('#btn-manual').addEventListener('click',openManual);
+  $('#btn-create').addEventListener('click',createBook);
 }
 async function onCover(e){ const f=e.target.files[0]; if(!f) return;
   const a=State.add; try{ a.coverBlob=await compressCover(f); if(a.coverURL) URL.revokeObjectURL(a.coverURL);
     a.coverURL=URL.createObjectURL(a.coverBlob); }catch(_){ toast('画像を読み込めませんでした'); } renderAdd(); }
-function onToc(e){ const fs=[...e.target.files]; if(!fs.length) return;
-  const a=State.add; a.ocrFiles.push(...fs); fs.forEach(f=>a.ocrURLs.push(URL.createObjectURL(f))); renderAdd(); }
 
-// 目次テキスト → 候補配列（実OCR出力のノイズに対応）
-function parseTOC(text){
-  const chapRe=/(第\s*[0-9０-９一二三四五六七八九十百]+\s*章)|^\s*(chapter|CHAPTER|Chapter)\b/;
-  const boiler=/^(目次|もくじ|contents|CONTENTS|Contents|CONTENT|INDEX|Index)\s*$/;
-  const numOnly=/^[\s\d.,・‥…⋯·°\u30fb\u2026\-—–ー－#|]+$/;
-  const lines=text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-  const out=[]; let chapter='';
-  for(const raw of lines){
-    if(boiler.test(raw)) continue;
-    if(numOnly.test(raw)) continue;
-    let t=raw;
-    // 1) 同一文字が4回以上連続する末尾リーダー（+任意のページ番号）を除去（・・・・ / …… / QQQ000 等）
-    t=t.replace(/(.)\1{3,}\s*\d{0,4}\s*$/,'');
-    // 2) 記号系リーダー + ページ番号
-    t=t.replace(/[\s.,・‥…⋯·°\u30fb\u2026\-—–ー－_]{2,}\s*\d{1,4}\s*$/,'');
-    // 3) 空白 + ページ番号（リーダー無し）
-    t=t.replace(/\s+\d{1,4}\s*$/,'');
-    // 4) 記号系リーダー残骸
-    t=t.replace(/[\s.,・‥…⋯·°\u30fb\u2026\-—–ー－_]{2,}$/,'');
-    t=t.replace(/\s{2,}/g,' ').trim();
-    if(!t) continue;
-    if(chapRe.test(raw)){ chapter=t; out.push({text:t,chapter:'',isChapter:true,checked:false}); continue; }
-    if(t.length<2) continue;
-    out.push({text:t,chapter,isChapter:false,checked:true});
+async function createBook(){
+  const a=State.add;
+  if(!a.title.trim()) return;
+  const bookId=uid();
+  const book={ id:bookId, title:a.title.trim(), author:(a.author||'').trim(), coverBlob:a.coverBlob||null,
+    createdAt:iso(now()), updatedAt:iso(now()) };
+  await dbPut('books',book);
+  if(a.coverURL) URL.revokeObjectURL(a.coverURL);
+  await loadAll();
+  resetAdd();
+  State.detailBookId=bookId; State.filter='all'; show('detail');
+  toast('本を追加しました');
+}
+
+/* =========================================================
+   読書メモの解析（AI不使用・行ベース）
+   ・空行は区切り（無視）
+   ・「第1章…」等・「まとめ」「読書メモ」で始まる行は見出し（カードにしない）
+   ・見出しは、その後の項目の「出典見出し」として保持
+   ・その他の行は学習カード候補（初期は選択済み）
+========================================================= */
+function parseNotes(text){
+  const headRe=/^\s*第\s*[0-9０-９一二三四五六七八九十百]+\s*[章部編節]|^\s*(?:まとめ|読書メモ)(?:\s|[:：]|$)|^\s*(?:Chapter|CHAPTER|Part|PART)\b/;
+  const out=[]; let heading='';
+  for(const raw of (text||'').split(/\r?\n/)){
+    const line=raw.trim();
+    if(!line) continue;                                   // 空行は区切り
+    if(headRe.test(line)){ heading=line; out.push({type:'head',text:line}); continue; }
+    out.push({type:'item',text:line,heading,checked:true});
   }
   return out;
 }
 
-async function runOcr(){
-  const a=State.add;
-  if(a.busy) return; a.busy=true;
-  const body=$('#add-body');
-  body.innerHTML=`<div class="progress" id="ocr-prog">目次を読み取っています…<div class="bar"><i id="ocr-bar"></i></div>
-    <div style="margin-top:10px;font-size:12px">初回は文字認識エンジンの取得に少し時間がかかります（要ネット接続・以降はオフライン可）。</div></div>`;
-  const setBar=p=>{ const el=$('#ocr-bar'); if(el) el.style.width=Math.round(p*100)+'%'; };
-  try{
-    if(!window.Tesseract) await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-    const worker=await Tesseract.createWorker('jpn',1,{logger:m=>{ if(m.status==='recognizing text') setBar(m.progress); }});
-    let full='';
-    for(let i=0;i<a.ocrFiles.length;i++){
-      const cv=await preprocessForOcr(a.ocrFiles[i]);
-      const {data}=await worker.recognize(cv);
-      full += (data.text||'') + '\n';
-      setBar((i+1)/a.ocrFiles.length);
-    }
-    await worker.terminate();
-    a.candidates=parseTOC(full);
-    if(a.candidates.length===0) a.candidates=[{text:'',chapter:'',isChapter:false,checked:true}];
-  }catch(err){
-    a.busy=false;
-    body.innerHTML=`<div class="empty"><div class="big">読み取れませんでした</div>
-      ネット接続を確認して、もう一度お試しください。<br>接続できない場合は、目次を手入力できます。
-      <div style="margin-top:20px"><button class="filebtn" id="retry">戻る</button>
-      <button class="ghostbtn" id="man2" style="margin-top:10px">目次を手入力する</button></div></div>`;
-    $('#retry').addEventListener('click',renderAdd); $('#man2').addEventListener('click',openManual); return;
-  }
-  a.busy=false; renderCandidates();
+/* ---- ＋項目を追加（1件） ---- */
+function renderSingleAdd(){
+  const b=State.books.find(x=>x.id===State.detailBookId);
+  const body=$('#detail-body');
+  body.innerHTML=`
+    <div class="subhead">${esc(b?b.title:'')}<span>項目を追加</span></div>
+    <div class="field"><label>身につけたいこと</label>
+      <textarea id="s-text" class="ta" rows="3" placeholder="例：決めた人を責めない"></textarea></div>
+    <div class="field"><label>自分の言葉・具体例（任意）</label>
+      <textarea id="s-note" class="ta" rows="3" placeholder="例：判断を任せた後、結果だけを見て本人を責めない"></textarea></div>
+    <button class="ghostbtn" id="s-back">戻る</button>
+    <button class="primary" id="s-save" disabled>保存</button>`;
+  const upd=()=>{ const btn=$('#s-save'); if(btn) btn.disabled=!$('#s-text').value.trim(); };
+  $('#s-text').addEventListener('input',upd);
+  $('#s-back').addEventListener('click',renderDetail);
+  $('#s-save').addEventListener('click',saveSingle);
 }
-function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=rej; document.head.appendChild(s); }); }
-
-function openManual(){
-  const a=State.add;
-  const body=$('#add-body');
-  body.innerHTML=`<div class="field"><label>目次を1行ずつ入力</label>
-    <textarea id="man-ta" rows="10" style="width:100%;font-size:16px;line-height:1.7;padding:14px;border-radius:12px;background:var(--surface);border:1px solid var(--hair);outline:none;" placeholder="例：\n他者の課題を切り捨てる\n承認欲求を否定する\n人生は連続する刹那である"></textarea>
-    <div class="hintline">本の目次に書かれている表現をそのまま入力してください。要約や言い換えはしません。</div></div>
-    <button class="ghostbtn" id="man-back">戻る</button>
-    <button class="primary" id="man-next">この内容で続ける</button>`;
-  $('#man-back').addEventListener('click',renderAdd);
-  $('#man-next').addEventListener('click',()=>{ const t=$('#man-ta').value;
-    const lines=t.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-    a.candidates = lines.length ? lines.map(x=>({text:x,chapter:'',isChapter:false,checked:true})) : [{text:'',chapter:'',isChapter:false,checked:true}];
-    renderCandidates(); });
+async function saveSingle(){
+  const text=($('#s-text').value||'').trim(); if(!text) return;
+  const note=($('#s-note').value||'').trim();
+  await dbPut('cards',newCard(State.detailBookId,text,'',note));
+  await loadAll(); renderDetail(); toast('追加しました');
 }
 
-function renderCandidates(){
-  const a=State.add; const body=$('#add-body');
-  const thumbs = a.ocrURLs.length ? `<div class="thumbs" style="margin-bottom:14px">${a.ocrURLs.map(u=>`<img src="${u}" alt="目次画像">`).join('')}</div>` : '';
-  const rows=a.candidates.map((c,i)=>{
-    if(c.isChapter){
-      return `<div class="cand chapter" data-i="${i}">
-        <div class="check ${c.checked?'on':''}" data-check="${i}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></div>
-        <div class="grow"><div class="ci">章：<input class="ce" data-text="${i}" value="${esc(c.text)}"></div></div></div>`;
-    }
+/* ---- まとめて追加（一括貼り付け） ---- */
+function renderBulkAdd(){
+  const b=State.books.find(x=>x.id===State.detailBookId);
+  const body=$('#detail-body');
+  body.innerHTML=`
+    <div class="subhead">${esc(b?b.title:'')}<span>まとめて追加</span></div>
+    <div class="field"><label>読書メモを貼り付け</label>
+      <textarea id="b-ta" class="ta" rows="13" placeholder="本を読みながら書いたメモを、そのまま貼り付けます。&#10;第1章 …&#10;身につけたい考え方&#10;…"></textarea>
+      <div class="hintline">1行が1項目になります。「第1章 …」で始まる行は見出しとして扱い、カードにはしません。</div></div>
+    <button class="ghostbtn" id="b-back">戻る</button>
+    <button class="primary" id="b-extract" disabled>項目を抽出</button>`;
+  const upd=()=>{ const btn=$('#b-extract'); if(btn) btn.disabled=!$('#b-ta').value.trim(); };
+  $('#b-ta').addEventListener('input',upd);
+  $('#b-back').addEventListener('click',renderDetail);
+  $('#b-extract').addEventListener('click',()=>{ State.bulk=parseNotes($('#b-ta').value); renderBulkCandidates(); });
+}
+function bulkCount(){ return (State.bulk||[]).filter(c=>c.type==='item' && c.checked && c.text.trim()).length; }
+function renderBulkCandidates(){
+  const body=$('#detail-body');
+  const rows=State.bulk.map((c,i)=>{
+    if(c.type==='head') return `<div class="grouplabel">${esc(c.text)}</div>`;
     return `<div class="cand" data-i="${i}">
       <div class="check ${c.checked?'on':''}" data-check="${i}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></div>
-      <div class="grow"><input class="ce" data-text="${i}" value="${esc(c.text)}">
-      ${c.chapter?`<div class="chlabel">${esc(c.chapter)}</div>`:''}</div></div>`;
+      <div class="grow"><input class="ce" data-text="${i}" value="${esc(c.text)}"></div></div>`;
   }).join('');
-  const n=a.candidates.filter(c=>c.checked && c.text.trim()).length;
   body.innerHTML=`
-    <div class="hintline" style="margin:4px 2px 14px">読み取り結果です。誤りは直接なおせます。登録したい項目にチェックを入れてください。</div>
-    ${thumbs}
-    <div>${rows}</div>
-    <button class="ghostbtn" id="add-row">＋ 項目を追加</button>
-    <button class="textbtn" id="add-restart" style="width:100%">最初からやり直す</button>
-    <button class="primary" id="btn-register" ${(n>0 && a.title.trim())?'':'disabled'}>選択した項目を登録${n?`（${n}）`:''}</button>
-    ${a.title.trim()?'':'<div class="hintline" style="text-align:center;color:var(--danger)">タイトルが未入力です。前の画面で入力してください。</div>'}`;
-  body.querySelectorAll('[data-check]').forEach(el=>el.addEventListener('click',()=>{ const i=+el.dataset.check; a.candidates[i].checked=!a.candidates[i].checked; renderCandidates(); }));
-  body.querySelectorAll('[data-text]').forEach(el=>el.addEventListener('input',e=>{ a.candidates[+el.dataset.text].text=e.target.value; }));
-  body.querySelectorAll('[data-text]').forEach(el=>el.addEventListener('blur',()=>updateRegisterCount()));
-  $('#add-row').addEventListener('click',()=>{ a.candidates.push({text:'',chapter:'',isChapter:false,checked:true}); renderCandidates(); });
-  $('#add-restart').addEventListener('click',()=>{ disposeAddImages(); resetAdd(); renderAdd(); });
-  $('#btn-register').addEventListener('click',registerBook);
+    <div class="selbar"><span id="sel-count" class="tnum">選択 0 件</span>
+      <span class="selbar-links"><button class="textbtn" id="sel-all">全選択</button><button class="textbtn" id="sel-none">全解除</button></span></div>
+    <div class="hintline" style="margin:2px 2px 12px">本を読んで<b>自分に残したい</b>ものだけ残してください。不要な行はチェックを外し、長い文はその場で短くできます。</div>
+    <div id="cand-list">${rows}</div>
+    <button class="ghostbtn" id="b-back2">戻る</button>
+    <button class="primary" id="b-add" disabled>選択した項目を追加</button>`;
+  body.querySelectorAll('[data-check]').forEach(el=>el.addEventListener('click',()=>{
+    const i=+el.dataset.check; State.bulk[i].checked=!State.bulk[i].checked;
+    el.classList.toggle('on',State.bulk[i].checked); updateBulkUI();
+  }));
+  body.querySelectorAll('[data-text]').forEach(el=>el.addEventListener('input',e=>{ State.bulk[+el.dataset.text].text=e.target.value; updateBulkUI(); }));
+  $('#sel-all').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.checked=true; }); renderBulkCandidates(); });
+  $('#sel-none').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.checked=false; }); renderBulkCandidates(); });
+  $('#b-back2').addEventListener('click',renderBulkAdd);
+  $('#b-add').addEventListener('click',addBulk);
+  updateBulkUI();
 }
-function updateRegisterCount(){ const a=State.add; const n=a.candidates.filter(c=>c.checked && c.text.trim()).length;
-  const btn=$('#btn-register'); if(btn){ btn.disabled=!(n>0 && a.title.trim()); btn.textContent='選択した項目を登録'+(n?`（${n}）`:''); } }
-
-async function registerBook(){
-  const a=State.add;
-  const items=a.candidates.filter(c=>c.checked && c.text.trim());
-  if(!a.title.trim() || items.length===0) return;
-  const bookId=uid();
-  const book={ id:bookId, title:a.title.trim(), author:a.author.trim(), coverBlob:a.coverBlob||null,
-    createdAt:iso(now()), updatedAt:iso(now()) };
-  await dbPut('books',book);
-  for(const it of items){ const card=newCard(bookId,it.text.trim(),it.chapter||'',''); await dbPut('cards',card); }
-  // 登録完了 → 目次画像を破棄（永続保存しない。原文・章・カードのみ残す）
-  disposeAddImages();
-  await loadAll();
-  resetAdd();
-  toast(`${items.length}件を登録しました`);
-  State.detailBookId=bookId; State.filter='all'; show('detail');
+function updateBulkUI(){
+  const n=bulkCount();
+  const cnt=$('#sel-count'); if(cnt) cnt.textContent=`選択 ${n} 件`;
+  const btn=$('#b-add'); if(btn){ btn.disabled=n===0; btn.textContent='選択した項目を追加'+(n?`（${n}）`:''); }
 }
-function disposeAddImages(){ const a=State.add; if(!a) return;
-  a.ocrURLs.forEach(u=>URL.revokeObjectURL(u));
-  if(a.coverURL) URL.revokeObjectURL(a.coverURL);
-  a.ocrFiles=[]; a.ocrURLs=[]; }
+async function addBulk(){
+  const items=(State.bulk||[]).filter(c=>c.type==='item' && c.checked && c.text.trim());
+  if(!items.length) return;
+  for(const it of items){ await dbPut('cards',newCard(State.detailBookId,it.text.trim(),it.heading||'','')); }
+  State.bulk=null;
+  await loadAll(); renderDetail(); toast(`${items.length}件を追加しました`);
+}
 
 /* =========================================================
    設定 / バックアップ
