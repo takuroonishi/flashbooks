@@ -134,6 +134,11 @@ input,textarea{font-family:inherit;color:inherit;}
 .seg.on{background:var(--ink);border-color:var(--ink);color:var(--paper);}
 .seg.on.exclude{background:var(--muted);border-color:var(--muted);}
 .status-tag.done{color:var(--ink);font-weight:600;}
+.sheet-note{margin-top:14px;padding:12px 14px;background:var(--surface);border:1px solid var(--hair);border-radius:12px;}
+.sheet-note .l{font-size:11.5px;color:var(--muted);margin-bottom:4px;}
+.sheet-note .t{font-size:14.5px;line-height:1.7;white-space:pre-wrap;word-break:break-word;}
+.edit-actions{display:flex;gap:10px;margin-top:16px;}
+.edit-actions button{flex:1;margin:0;}
 .check{width:24px;height:24px;border-radius:7px;border:1.5px solid var(--faint);flex:none;margin-top:9px;
   display:flex;align-items:center;justify-content:center;color:var(--paper);}
 .check.on{background:var(--ink);border-color:var(--ink);}
@@ -474,7 +479,7 @@ async function backfillOrder(){
 }
 function newCard(bookId,text,chapter,note,order){
   return { id:uid(), bookId, originalText:text, chapter:chapter||'', section:'', note:note||'', order:(typeof order==='number'?order:0),
-    status:0, lastPracticedAt:null, firstDoneAt:null, createdAt:iso(now()) };
+    status:0, lastPracticedAt:null, firstDoneAt:null, createdAt:iso(now()), updatedAt:iso(now()) };
 }
 function newBookNote(bookId,text,section,order){
   return { id:uid(), bookId, text, section:section||'', order:(typeof order==='number'?order:0), createdAt:iso(now()), updatedAt:iso(now()) };
@@ -695,36 +700,66 @@ function openSheet(html){ $('#sheet').innerHTML=`<div class="grab"></div>`+html;
 function closeSheet(){ $('#sheet').classList.remove('show'); $('#scrim').classList.remove('show'); sheetCardId=null; }
 $('#scrim').addEventListener('click',closeSheet);
 
-function openCard(cardId){
+function openCard(cardId, edit=false){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
   sheetCardId=cardId;
   const b=State.books.find(x=>x.id===c.bookId);
+  const chap=c.chapter?`<div class="scard-chap">${esc(c.chapter)}</div>`:'';
+  if(edit){
+    // 編集モード：本文＋自分の言葉のみ入力欄に切り替え。状態・移動は隠す（Apple的に静かに）。
+    openSheet(`<div class="sbk">${esc(b?b.title:'')}</div>${chap}
+      <div class="note-edit">
+        <label class="note-l">本文</label>
+        <textarea id="edit-text" class="ta" rows="3">${esc(c.originalText)}</textarea>
+        <label class="note-l" style="margin-top:12px">自分の言葉・具体例（任意）</label>
+        <textarea id="edit-note" class="ta" rows="3" placeholder="例：会議で『みんなそう言っている』と聞いたとき、実際に何人か確認してみた">${esc(c.note||'')}</textarea>
+      </div>
+      <div class="edit-actions"><button class="ghostbtn" id="cancel-edit">キャンセル</button><button class="primary" id="save-edit">変更を保存</button></div>`);
+    const upd=()=>{ const btn=$('#save-edit'); if(btn) btn.disabled=!($('#edit-text').value||'').trim(); };
+    $('#edit-text').addEventListener('input',upd); upd();
+    $('#cancel-edit').addEventListener('click',()=>openCard(cardId,false));
+    $('#save-edit').addEventListener('click',()=>saveCardEdit(cardId));
+    return;
+  }
+  // 読み取りモード
   const opts=[0,1].map(s=>`<div class="status-opt ${c.status===s?'cur':''}" data-set="${s}">
     <div class="so-l"><div class="so-t">${STATUS_LABEL[s]}</div><div class="so-d">${STATUS_DESC[s]}</div></div>
     <div class="so-c"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></div></div>`).join('');
   const practiced=(c.status===STATUS.DONE&&c.lastPracticedAt)
     ? `<div class="madeon">最終実践 ${fmtDate(c.lastPracticedAt)}</div><div class="move-row"><button class="ghostbtn" id="again">今日もやった</button></div>` : '';
-  const chap=c.chapter?`<div class="scard-chap">${esc(c.chapter)}</div>`:'';
-  const noteEdit=`<div class="note-edit">
-    <label class="note-l">自分の言葉・具体例（任意）</label>
-    <textarea id="card-note" class="ta" rows="3" placeholder="例：会議で『みんなそう言っている』と聞いたとき、実際に何人か確認してみた">${esc(c.note||'')}</textarea>
-    <button class="ghostbtn" id="note-save">メモを保存</button></div>
-    <div class="move-row"><button class="textbtn" id="to-note">この本の要点へ移動</button></div>`;
+  const noteView=c.note?`<div class="sheet-note"><div class="l">自分の言葉・具体例</div><div class="t">${esc(c.note)}</div></div>`:'';
   openSheet(`<div class="sbk">${esc(b?b.title:'')}</div>${chap}<div class="stxt">${esc(c.originalText)}</div>
-    <div class="status-opts">${opts}</div>${practiced}${noteEdit}`);
+    <div class="status-opts">${opts}</div>${practiced}${noteView}
+    <div class="move-row"><button class="textbtn" id="edit-card">文章を編集</button></div>
+    <div class="move-row"><button class="textbtn" id="to-note">この本の要点へ移動</button></div>`);
   $('#sheet').querySelectorAll('[data-set]').forEach(el=>el.addEventListener('click',()=>changeStatus(cardId,Number(el.dataset.set))));
   if($('#again')) $('#again').addEventListener('click',()=>practiceAgain(cardId));
-  $('#note-save').addEventListener('click',()=>saveNote(cardId));
+  $('#edit-card').addEventListener('click',()=>openCard(cardId,true));
   $('#to-note').addEventListener('click',()=>moveCardToNote(cardId));
 }
-// 本の要点シート（状態なし・「身につけたいことへ移動」）
-function openNote(noteId){
+// 本の要点シート（状態なし・編集／移動）
+function openNote(noteId, edit=false){
   const n=State.notes.find(x=>x.id===noteId); if(!n) return;
   const b=State.books.find(x=>x.id===n.bookId);
   const sec=n.section?`<div class="scard-chap">${esc(n.section)}</div>`:'';
+  if(edit){
+    openSheet(`<div class="sbk">${esc(b?b.title:'')}<span class="sbk-tag">この本の要点</span></div>${sec}
+      <div class="note-edit">
+        <label class="note-l">本文</label>
+        <textarea id="edit-ntext" class="ta" rows="3">${esc(n.text)}</textarea>
+      </div>
+      <div class="edit-actions"><button class="ghostbtn" id="cancel-nedit">キャンセル</button><button class="primary" id="save-nedit">変更を保存</button></div>`);
+    const upd=()=>{ const btn=$('#save-nedit'); if(btn) btn.disabled=!($('#edit-ntext').value||'').trim(); };
+    $('#edit-ntext').addEventListener('input',upd); upd();
+    $('#cancel-nedit').addEventListener('click',()=>openNote(noteId,false));
+    $('#save-nedit').addEventListener('click',()=>saveNoteEdit(noteId));
+    return;
+  }
   openSheet(`<div class="sbk">${esc(b?b.title:'')}<span class="sbk-tag">この本の要点</span></div>${sec}<div class="stxt">${esc(n.text)}</div>
+    <div class="move-row"><button class="textbtn" id="edit-note-btn">文章を編集</button></div>
     <div class="move-row"><button class="primary" id="to-card">身につけたいことへ移動</button></div>
     <div class="hintline" style="text-align:center;margin-top:8px">移動すると「まだ」から実践を記録できます。文章は消えません。</div>`);
+  $('#edit-note-btn').addEventListener('click',()=>openNote(noteId,true));
   $('#to-card').addEventListener('click',()=>moveNoteToCard(noteId));
 }
 async function moveCardToNote(cardId){
@@ -750,11 +785,22 @@ async function practiceAgain(cardId){
   markPracticed(c,now()); await dbPut('cards',c);
   closeSheet(); rerenderCurrent(); toast('今日もやった を記録しました');
 }
-async function saveNote(cardId){
+// Ver.1.7: DOカードの文章編集（本文＋自分の言葉）。状態/最終実践/履歴/order/section/bookIdは不変。
+async function saveCardEdit(cardId){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
-  const ta=$('#card-note'); if(!ta) return;
-  c.note=(ta.value||'').trim(); await dbPut('cards',c);
-  closeSheet(); rerenderCurrent(); toast('メモを保存しました');
+  const t=($('#edit-text')?.value||'').trim(); if(!t) return;   // 空欄は保存不可
+  const note=($('#edit-note')?.value||'').trim();
+  c.originalText=t; c.note=note; c.updatedAt=iso(now());          // 文章だけ更新
+  await dbPut('cards',c);
+  closeSheet(); rerenderCurrent(); toast('変更を保存しました');
+}
+// Ver.1.7: KNOW要点の文章編集（本文のみ）。order/section/bookIdは不変。
+async function saveNoteEdit(noteId){
+  const n=State.notes.find(x=>x.id===noteId); if(!n) return;
+  const t=($('#edit-ntext')?.value||'').trim(); if(!t) return;
+  n.text=t; n.updatedAt=iso(now());
+  await dbPut('bookNotes',n);
+  closeSheet(); rerenderCurrent(); toast('変更を保存しました');
 }
 function rerenderCurrent(){ if(State.view==='home') renderHome(); else if(State.view==='detail') renderDetail(); else if(State.view==='books') renderBooks(); }
 
