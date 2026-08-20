@@ -126,8 +126,12 @@ input,textarea{font-family:inherit;color:inherit;}
 .cand{display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:12px 4px;border-bottom:1px solid var(--hair2);}
 .cand:last-child{border-bottom:none;}
 .cand.excluded{opacity:.4;}
-.cand input.ce{width:100%;font-size:15.5px;line-height:1.5;padding:8px 10px;border-radius:9px;
-  background:var(--surface);border:1px solid var(--hair);outline:none;box-sizing:border-box;}
+.cand .ce{width:100%;font-size:15.5px;line-height:1.6;padding:9px 11px;border-radius:9px;
+  background:var(--surface);border:1px solid var(--hair);outline:none;box-sizing:border-box;
+  /* Ver.1.8: 分類画面では本文を全文表示。切り詰め・固定高さ・行数制限・横スクロールを一切しない */
+  display:block;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;
+  resize:none;overflow:hidden;min-height:0;max-height:none;height:auto;
+  font-family:inherit;color:inherit;}
 .seg-row{display:flex;gap:6px;}
 .seg{flex:1;font-size:12.5px;font-weight:600;padding:7px 4px;border-radius:8px;border:1px solid var(--hair);
   background:var(--surface);color:var(--muted);cursor:pointer;text-align:center;margin:0;}
@@ -716,7 +720,10 @@ function openCard(cardId, edit=false){
       </div>
       <div class="edit-actions"><button class="ghostbtn" id="cancel-edit">キャンセル</button><button class="primary" id="save-edit">変更を保存</button></div>`);
     const upd=()=>{ const btn=$('#save-edit'); if(btn) btn.disabled=!($('#edit-text').value||'').trim(); };
-    $('#edit-text').addEventListener('input',upd); upd();
+    const et=$('#edit-text'), en=$('#edit-note');
+    autogrow(et); autogrow(en);
+    et.addEventListener('input',()=>{ upd(); autogrow(et); }); upd();
+    en.addEventListener('input',()=>autogrow(en));
     $('#cancel-edit').addEventListener('click',()=>openCard(cardId,false));
     $('#save-edit').addEventListener('click',()=>saveCardEdit(cardId));
     return;
@@ -750,7 +757,8 @@ function openNote(noteId, edit=false){
       </div>
       <div class="edit-actions"><button class="ghostbtn" id="cancel-nedit">キャンセル</button><button class="primary" id="save-nedit">変更を保存</button></div>`);
     const upd=()=>{ const btn=$('#save-nedit'); if(btn) btn.disabled=!($('#edit-ntext').value||'').trim(); };
-    $('#edit-ntext').addEventListener('input',upd); upd();
+    const nt=$('#edit-ntext'); autogrow(nt);
+    nt.addEventListener('input',()=>{ upd(); autogrow(nt); }); upd();
     $('#cancel-nedit').addEventListener('click',()=>openNote(noteId,false));
     $('#save-nedit').addEventListener('click',()=>saveNoteEdit(noteId));
     return;
@@ -923,20 +931,22 @@ function renderBulkAdd(){
 }
 function bulkCount(cls){ return (State.bulk||[]).filter(c=>c.type==='item' && c.cls===cls && c.text.trim()).length; }
 const CLS_LABEL={do:'身につける',know:'要点',exclude:'除外'};
+function autogrow(el){ if(!el) return; el.style.height='auto'; el.style.height=(el.scrollHeight+2)+'px'; }
 function renderBulkCandidates(){
   const body=$('#detail-body');
   const seg=(i,cls)=>['do','know','exclude'].map(k=>
     `<button class="seg ${cls===k?'on '+k:''}" data-seg="${i}" data-cls="${k}">${CLS_LABEL[k]}</button>`).join('');
   const rows=State.bulk.map((c,i)=>{
     if(c.type==='head') return `<div class="grouplabel">${esc(c.text)}</div>`;
+    // Ver.1.8: 本文全文（改行保持・自動折り返し・カード高さ自動伸長）→ その下に分類ボタン
     return `<div class="cand ${c.cls==='exclude'?'excluded':''}" data-i="${i}">
-      <input class="ce" data-text="${i}" value="${esc(c.text)}">
+      <textarea class="ce" data-text="${i}" rows="1">${esc(c.text)}</textarea>
       <div class="seg-row">${seg(i,c.cls)}</div></div>`;
   }).join('');
   body.innerHTML=`
     <div class="selbar"><span id="sel-count" class="tnum">身につける 0・要点 0・除外 0</span>
       <span class="selbar-links"><button class="textbtn" id="sel-all">すべて身につける</button><button class="textbtn" id="sel-know">すべて要点</button></span></div>
-    <div class="hintline" style="margin:2px 2px 12px">各項目を<b>身につける</b>（実践する）／<b>要点</b>（本の要点として残す）／<b>除外</b>（登録しない）から選べます。除外は保存されません。</div>
+    <div class="hintline" style="margin:2px 2px 12px">各項目の全文を読んで<b>身につける</b>（実践する）／<b>要点</b>（本の要点として残す）／<b>除外</b>（登録しない）を選べます。除外は保存されません。</div>
     <div id="cand-list">${rows}</div>
     <button class="ghostbtn" id="b-back2">戻る</button>
     <button class="primary" id="b-add">この内容で保存</button>`;
@@ -946,7 +956,10 @@ function renderBulkCandidates(){
     row.querySelectorAll('.seg').forEach(s=>{ s.classList.remove('on','do','know','exclude'); if(s.dataset.cls===State.bulk[i].cls) s.classList.add('on',State.bulk[i].cls); });
     updateBulkUI();
   }));
-  body.querySelectorAll('[data-text]').forEach(el=>el.addEventListener('input',e=>{ State.bulk[+el.dataset.text].text=e.target.value; updateBulkUI(); }));
+  body.querySelectorAll('[data-text]').forEach(el=>{
+    autogrow(el);   // 初期表示から全文が見える高さに
+    el.addEventListener('input',e=>{ State.bulk[+el.dataset.text].text=e.target.value; autogrow(e.target); updateBulkUI(); });
+  });
   $('#sel-all').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.cls='do'; }); renderBulkCandidates(); });
   $('#sel-know').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.cls='know'; }); renderBulkCandidates(); });
   $('#b-back2').addEventListener('click',renderBulkAdd);
