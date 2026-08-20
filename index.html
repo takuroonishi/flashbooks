@@ -123,14 +123,21 @@ input,textarea{font-family:inherit;color:inherit;}
 .filebtn:active{opacity:.7;}
 .cover-preview{width:88px;height:126px;object-fit:cover;border-radius:10px;border:1px solid var(--hair);margin-top:12px;}
 
-.cand{display:flex;gap:12px;align-items:flex-start;padding:12px 4px;border-bottom:1px solid var(--hair2);}
+.cand{display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:12px 4px;border-bottom:1px solid var(--hair2);}
 .cand:last-child{border-bottom:none;}
+.cand.excluded{opacity:.4;}
+.cand input.ce{width:100%;font-size:15.5px;line-height:1.5;padding:8px 10px;border-radius:9px;
+  background:var(--surface);border:1px solid var(--hair);outline:none;box-sizing:border-box;}
+.seg-row{display:flex;gap:6px;}
+.seg{flex:1;font-size:12.5px;font-weight:600;padding:7px 4px;border-radius:8px;border:1px solid var(--hair);
+  background:var(--surface);color:var(--muted);cursor:pointer;text-align:center;margin:0;}
+.seg.on{background:var(--ink);border-color:var(--ink);color:var(--paper);}
+.seg.on.exclude{background:var(--muted);border-color:var(--muted);}
+.status-tag.done{color:var(--ink);font-weight:600;}
 .check{width:24px;height:24px;border-radius:7px;border:1.5px solid var(--faint);flex:none;margin-top:9px;
   display:flex;align-items:center;justify-content:center;color:var(--paper);}
 .check.on{background:var(--ink);border-color:var(--ink);}
 .cand .grow{flex:1;min-width:0;}
-.cand input.ce{width:100%;font-size:15.5px;line-height:1.5;padding:8px 10px;border-radius:9px;
-  background:var(--surface);border:1px solid var(--hair);outline:none;}
 .selbar{position:sticky;top:0;z-index:5;display:flex;align-items:baseline;justify-content:space-between;gap:10px;
   padding:12px 2px;margin:0 -2px 2px;background:var(--paper);border-bottom:1px solid var(--hair2);}
 .selbar #sel-count{font-size:17px;font-weight:700;}
@@ -301,66 +308,40 @@ input,textarea{font-family:inherit;color:inherit;}
 /* =========================================================
    FlashBooks Ver.1 — 中核ロジック（test.mjs で検証済みと同一）
 ========================================================= */
-const STATUS = { UNDONE:0, CANDO:1, TEACH:2 };
-const STATUS_LABEL = ['未達成','できる','教えられる'];
-const STATUS_DESC = ['まだ実生活・仕事で使える状態になっていない','実際の仕事・生活の中で使えた','自分の言葉と具体例で人に説明・指導できる'];
-const MAX_PT = 2;
-const DAY=86400000, REVIEW_1=7*DAY, REVIEW_2=30*DAY;
+const STATUS = { NOTYET:0, DONE:1 };            // Ver.1.6: 2状態（まだ/やった）— 事実の記録であって自己評価ではない
+const STATUS_LABEL = ['まだ','やった'];
+const STATUS_DESC = ['この本から得た行動を、まだ実際に試していない','実際の仕事・生活・意思決定などで一度以上試した'];
 const iso = ms => new Date(ms).toISOString();
 
-function bookMastery(cards){ if(!cards.length) return null;
-  return (cards.reduce((a,c)=>a+c.status,0)/(cards.length*MAX_PT))*100; }
+// 実践率＝「やった」DO数 ÷ DO総数 ×100（KNOWは分母に含めない。習熟度は廃止）
 function practiceRate(cards){ if(!cards.length) return null;
-  return (cards.filter(c=>c.status>=STATUS.CANDO).length/cards.length)*100; }
-function overallMastery(cards){ if(!cards.length) return null;
-  return (cards.reduce((a,c)=>a+c.status,0)/(cards.length*MAX_PT))*100; }
-function statusCounts(cards){ const c=[0,0,0]; for(const x of cards) c[x.status]++;
-  return {undone:c[0],cando:c[1],teach:c[2]}; }
-// 旧4段階→新3段階（0未理解/1わかる→0未達成、2できる→1、3教えられる→2）
+  return (cards.filter(c=>c.status===STATUS.DONE).length/cards.length)*100; }
+function statusCounts(cards){ let notyet=0,done=0; for(const x of cards){ if(x.status===STATUS.DONE) done++; else notyet++; } return {notyet,done}; }
+// 旧v1(4段階)→3段階： {0未理解/1わかる→0, 2できる→1, 3教えられる→2}
 function migrateStatus(oldStatus){ return ({0:0,1:0,2:1,3:2})[oldStatus] ?? 0; }
-function isReviewDue(card,now){ return card.status===STATUS.CANDO && !card.isSettled &&
-  !!card.nextReviewAt && new Date(card.nextReviewAt).getTime()<=now; }
+// 3段階(未達成/できる/教えられる)→2状態（まだ/やった）： 0→0, 1→1, 2→1
+function to2(status){ return (typeof status==='number' && status>=1) ? 1 : 0; }
 
 function setStatus(card,newStatus,now){
-  const from=card.status; card._from=from; card.lastReviewedAt=iso(now);
-  if(from===newStatus) return card;
+  const from=card.status; card._from=from;
   card.status=newStatus;
-  if(newStatus===STATUS.CANDO && !card.becameCanDoAt) card.becameCanDoAt=iso(now);
-  if(newStatus===STATUS.TEACH && !card.becameCanTeachAt) card.becameCanTeachAt=iso(now);
-  if(newStatus===STATUS.CANDO){
-    if(!card.nextReviewAt && !card.isSettled){ card.nextReviewAt=iso(now+REVIEW_1); card.reviewState='none'; }
-  }else{
-    card.nextReviewAt=null; card.reviewState='none';
-    if(newStatus<STATUS.CANDO){ card.reviewCount=0; card.isSettled=false; }
-  }
+  if(newStatus===STATUS.DONE){ card.lastPracticedAt=iso(now); if(!card.firstDoneAt) card.firstDoneAt=iso(now); }
+  else { card.lastPracticedAt=null; }
   return card;
 }
-function answerReview(card,yes,now){
-  card._from=card.status; card.lastReviewedAt=iso(now);
-  if(yes){
-    card.reviewCount=(card.reviewCount||0)+1;
-    if(card.reviewCount>=2){ card.isSettled=true; card.reviewState='settled'; card.nextReviewAt=null; }
-    else{ card.nextReviewAt=iso(now+REVIEW_2); card.reviewState='none'; }
-  }else{
-    card.status=STATUS.UNDONE; card.nextReviewAt=null; card.reviewCount=0; card.reviewState='none'; card.isSettled=false;
-  }
-  return card;
-}
-function mulberry32(seed){ return function(){ let t=(seed+=0x6d2b79f5);
-  t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }
-function hashStr(s){ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619);} return h>>>0; }
+// 「今日もやった」：やった状態のまま最終実践日を更新
+function markPracticed(card,now){ card.status=STATUS.DONE; card.lastPracticedAt=iso(now); if(!card.firstDoneAt) card.firstDoneAt=iso(now); return card; }
+
 function pickToday(cards,now,k=5){
-  const key=new Date(now).toISOString().slice(0,10); const rnd=mulberry32(hashStr(key));
-  const meta=[];
-  for(const c of cards){
-    const due=isReviewDue(c,now);
-    if(c.status===STATUS.TEACH && !due) continue;
-    if(c.isSettled && !due) continue;
-    let tier; if(due) tier=1; else if(c.status===STATUS.UNDONE) tier=2; else tier=3;
-    meta.push({c,tier,r:rnd(),last:c.lastReviewedAt?new Date(c.lastReviewedAt).getTime():0});
-  }
-  meta.sort((a,b)=>{ if(a.tier!==b.tier) return a.tier-b.tier;
-    if(a.tier===3 && a.last!==b.last) return a.last-b.last; return a.r-b.r; });
+  // DOのみ／「まだ」を最優先。次に「やった」を最終実践が古い順に。同点は order 昇順で安定。
+  const rank=c=>c.status===STATUS.NOTYET?0:1;
+  const lastP=c=>c.lastPracticedAt?new Date(c.lastPracticedAt).getTime():0;
+  const meta=cards.map((c,i)=>({c,i})).sort((a,b)=>{
+    const ra=rank(a.c), rb=rank(b.c); if(ra!==rb) return ra-rb;
+    if(ra===1){ const la=lastP(a.c), lb=lastP(b.c); if(la!==lb) return la-lb; }
+    const oa=typeof a.c.order==='number'?a.c.order:Infinity, ob=typeof b.c.order==='number'?b.c.order:Infinity;
+    return oa-ob || a.i-b.i;
+  });
   const chosen=[], used=new Set();
   for(const m of meta){ if(chosen.length>=k) break; if(used.has(m.c.bookId)) continue; chosen.push(m.c); used.add(m.c.bookId); }
   if(chosen.length<k){ for(const m of meta){ if(chosen.length>=k) break; if(chosen.includes(m.c)) continue; chosen.push(m.c); } }
@@ -373,7 +354,7 @@ function pickToday(cards,now,k=5){
 /* Ver.1.5: デモ共有モード。?demo=1 のときだけ別DB(flashbooks-demo)を使い、
    本番データ(flashbooks)には物理的に一切触れない。友人の変更はこの端末のデモDB内のみ。 */
 const IS_DEMO = (()=>{ try{ return new URLSearchParams(location.search).get('demo')==='1'; }catch(_){ return false; } })();
-const DB_NAME = IS_DEMO ? 'flashbooks-demo' : 'flashbooks', DB_VER=2;
+const DB_NAME = IS_DEMO ? 'flashbooks-demo' : 'flashbooks', DB_VER=3;
 let _db=null;
 function openDB(){
   return new Promise((res,rej)=>{
@@ -390,6 +371,20 @@ function openDB(){
         const cs=txu.objectStore('cards');
         cs.openCursor().onsuccess=ev=>{ const cur=ev.target.result; if(!cur) return;
           const c=cur.value; if(typeof c.status==='number'){ c.status=({0:0,1:0,2:1,3:2})[c.status] ?? 0; if(c.note===undefined) c.note=''; cur.update(c); }
+          cur.continue();
+        };
+      }
+      // v2 → v3: Ver.1.6 実践2状態へ。3段階(0/1/2)→(まだ0/やった1)。できた日付から最終実践日を補完（データは消さない）
+      if(oldV>=1 && oldV<3){
+        const cs=txu.objectStore('cards');
+        cs.openCursor().onsuccess=ev=>{ const cur=ev.target.result; if(!cur) return;
+          const c=cur.value;
+          if(typeof c.status==='number'){
+            c.status = c.status>=1 ? 1 : 0;
+            if(c.lastPracticedAt===undefined) c.lastPracticedAt = c.status===1 ? (c.becameCanDoAt||c.becameCanTeachAt||c.lastReviewedAt||null) : null;
+            if(c.firstDoneAt===undefined) c.firstDoneAt = c.status===1 ? (c.becameCanDoAt||c.lastPracticedAt||null) : null;
+            cur.update(c);
+          }
           cur.continue();
         };
       }
@@ -429,6 +424,34 @@ async function loadAll(){
   State.cards = await dbAll('cards');
   State.notes = await dbAll('bookNotes');
   await backfillOrder();
+  await migrateHeadings();
+}
+// Ver.1.6 §1: 既存データで「はじめに」「序章」等が単独項目(DO/KNOW)として保存されている場合、
+// 安全に見出しへ移行。誤削除を避けるため “完全一致した見出し語のみ” を対象にする（本文の巻き込み削除をしない）。
+// 冪等：見出し語の単独レコードは削除され、以降の空section/chapter項目にその見出しを付与する。
+async function migrateHeadings(){
+  const books=new Set([...State.cards.map(c=>c.bookId), ...State.notes.map(n=>n.bookId)]);
+  let changed=false;
+  for(const bid of books){
+    const items=[
+      ...State.cards.filter(c=>c.bookId===bid).map(c=>({type:'card',r:c})),
+      ...State.notes.filter(n=>n.bookId===bid).map(n=>({type:'note',r:n})),
+    ].sort((a,b)=>((typeof a.r.order==='number'?a.r.order:Infinity)-(typeof b.r.order==='number'?b.r.order:Infinity)));
+    let curHead=null;
+    for(const it of items){
+      const text = it.type==='card' ? it.r.originalText : it.r.text;
+      if(isHeadWordExact(text)){                       // 単独見出し語 → 見出し化して当該レコードは削除
+        curHead=text.trim();
+        if(it.type==='note'){ await dbDel('bookNotes', it.r.id); }
+        else { const h=await dbByIndex('statusHistory','cardId',it.r.id); for(const x of h) await dbDel('statusHistory',x.id); await dbDel('cards', it.r.id); }
+        changed=true;
+      } else if(curHead){
+        const field = it.type==='card' ? 'chapter' : 'section';
+        if(!it.r[field]){ it.r[field]=curHead; await dbPut(it.type==='card'?'cards':'bookNotes', it.r); changed=true; }
+      }
+    }
+  }
+  if(changed){ State.cards=await dbAll('cards'); State.notes=await dbAll('bookNotes'); }
 }
 // Ver.1.3: order 欠落レコード（旧Ver.1.2データ／order無しの旧バックアップ復元）を初回だけ補完。
 // 書籍ごとに既存最大orderの後から、createdAt昇順で採番。cards/notesは同一連番に混ぜ、貼付時の相互順を近似再現。
@@ -451,8 +474,7 @@ async function backfillOrder(){
 }
 function newCard(bookId,text,chapter,note,order){
   return { id:uid(), bookId, originalText:text, chapter:chapter||'', section:'', note:note||'', order:(typeof order==='number'?order:0),
-    status:0, createdAt:iso(now()), lastReviewedAt:null, becameCanDoAt:null, becameCanTeachAt:null,
-    nextReviewAt:null, reviewCount:0, reviewState:'none', isSettled:false };
+    status:0, lastPracticedAt:null, firstDoneAt:null, createdAt:iso(now()) };
 }
 function newBookNote(bookId,text,section,order){
   return { id:uid(), bookId, text, section:section||'', order:(typeof order==='number'?order:0), createdAt:iso(now()), updatedAt:iso(now()) };
@@ -511,40 +533,38 @@ function ring(percent,size=190,stroke=12){
     <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="var(--ink)" stroke-width="${stroke}"
       stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}"/></svg>`;
 }
-function stepbar(status){ let s=''; for(let i=0;i<MAX_PT;i++) s+=`<i class="${i<status?'on':''}"></i>`; return `<span class="stepbar">${s}</span>`; }
+/* stepbar は Ver.1.6 で廃止（2状態化により未使用） */
 
 function renderHome(){
   const body=$('#home-body');
   if(State.books.length===0){
     body.innerHTML=`<div class="empty"><div class="big">まだ本がありません</div>
-      本を追加すると、まだ身についていない考え方が「今日、意識すること」に並びます。<br><br>
-      測るのは読んだ冊数ではなく、考え方を実際に使えるようになった度合いです。
+      本を追加すると、まだ試していない行動が「今日、意識すること」に並びます。<br><br>
+      測るのは読んだ冊数ではなく、読んで得た行動を実際に試したかどうかです。
       <div style="margin-top:22px"><button class="filebtn" onclick="show('add')">最初の本を追加</button></div></div>`;
     return;
   }
   const all=State.cards;
-  const om=overallMastery(all), cnt=statusCounts(all);
+  const pr=practiceRate(all), cnt=statusCounts(all);
   const picks=pickToday(all,now(),5);
   const hero=`<div class="home-hero">
-    <div class="ring-wrap">${ring(om)}
-      <div class="ring-center"><div class="pct tnum ${om===null?'small':''}">${pct(om)}${om===null?'':'<span style="font-size:.5em">%</span>'}</div>
-      <div class="cap">全体習熟度</div></div></div></div>
+    <div class="ring-wrap">${ring(pr)}
+      <div class="ring-center"><div class="pct tnum ${pr===null?'small':''}">${pct(pr)}${pr===null?'':'<span style="font-size:.5em">%</span>'}</div>
+      <div class="cap">実践率</div></div></div></div>
     <div class="counts">
-      <div class="count"><div class="n tnum">${cnt.undone}</div><div class="l">未達成</div></div>
-      <div class="count"><div class="n tnum">${cnt.cando}</div><div class="l">できる</div></div>
-      <div class="count"><div class="n tnum">${cnt.teach}</div><div class="l">教えられる</div></div></div>`;
+      <div class="count"><div class="n tnum">${cnt.notyet}</div><div class="l">まだ</div></div>
+      <div class="count"><div class="n tnum">${cnt.done}</div><div class="l">やった</div></div></div>`;
   let list;
   if(picks.length===0){
-    list=`<div class="empty" style="padding:30px 20px">いま意識する穴はありません。<br>新しい本を追加すると、また並びます。</div>`;
+    list=`<div class="empty" style="padding:30px 20px">いま試すことはありません。<br>新しい本を追加すると、また並びます。</div>`;
   }else{
     list=picks.map(c=>{
       const b=State.books.find(x=>x.id===c.bookId);
-      const due=isReviewDue(c,now());
+      const last=(c.status===STATUS.DONE&&c.lastPracticedAt)?`　最終実践 ${fmtDate(c.lastPracticedAt)}`:'';
       return `<div class="card" data-card="${c.id}">
         <div class="bk">${esc(b?b.title:'')}</div>
         <div class="txt">${esc(c.originalText)}</div>
-        <div class="meta">${stepbar(c.status)}
-          <span class="status-tag">${due?'<span class="due-dot"></span> 再確認':STATUS_LABEL[c.status]}</span></div>
+        <div class="meta"><span class="status-tag ${c.status===STATUS.DONE?'done':''}">${STATUS_LABEL[c.status]}</span>${last}</div>
       </div>`;
     }).join('');
   }
@@ -567,7 +587,7 @@ function renderBooks(){
       ${cu?`<img class="cover" src="${cu}" alt="">`:`<div class="cover">表紙</div>`}
       <div class="bi"><div class="bt">${esc(b.title)}</div>
         <div class="ba">${esc(b.author||'')}</div>
-        <div class="bstat">習熟度 <b class="tnum">${pct(bookMastery(cs))}${bookMastery(cs)===null?'':'%'}</b>　実践到達率 <b class="tnum">${pct(practiceRate(cs))}${practiceRate(cs)===null?'':'%'}</b></div>
+        <div class="bstat">実践率 <b class="tnum">${pct(practiceRate(cs))}${practiceRate(cs)===null?'':'%'}</b>　やった <b class="tnum">${statusCounts(cs).done}</b>/<b class="tnum">${cs.length}</b></div>
       </div>
       <span class="chev"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></span>
     </div>`;
@@ -580,15 +600,12 @@ function renderBooks(){
    BOOK DETAIL
 ========================================================= */
 function cardRow(c){
-  const due=isReviewDue(c,now());
-  const done=c.becameCanDoAt?`<span class="status-tag">できるになった日 ${fmtDate(c.becameCanDoAt)}</span>`:'';
   const note=c.note?`<div class="card-note">${esc(c.note)}</div>`:'';
+  const last=(c.status===STATUS.DONE&&c.lastPracticedAt)?`<span class="status-tag">最終実践 ${fmtDate(c.lastPracticedAt)}</span>`:'';
   return `<div class="card" data-card="${c.id}">
     <div class="txt">${esc(c.originalText)}</div>
     ${note}
-    <div class="meta">${stepbar(c.status)}
-      <span class="status-tag">${due?'<span class="due-dot"></span> 再確認':STATUS_LABEL[c.status]}${c.isSettled?'・定着':''}</span></div>
-    ${done?`<div class="meta">${done}</div>`:''}
+    <div class="meta"><span class="status-tag ${c.status===STATUS.DONE?'done':''}">${STATUS_LABEL[c.status]}</span>${last}</div>
   </div>`;
 }
 // 章（出典見出し）ごとに、初出順でゆるくグループ化（カード用）
@@ -612,15 +629,15 @@ function renderDetail(){
   const body=$('#detail-body');
   if(!b){ body.innerHTML=`<div class="empty">本が見つかりません</div>`; return; }
   const cs=cardsOf(b.id); const notes=notesOf(b.id); const cu=coverURL(b);
-  const filters=['all',0,1,2];
-  const flabel={all:'すべて',0:'未達成',1:'できる',2:'教えられる'};
+  const filters=['all',0,1];
+  const flabel={all:'すべて',0:'まだ',1:'やった'};
   const shown=cs.filter(c=>State.filter==='all'?true:c.status===State.filter);
   const head=`<div class="detail-head">
     ${cu?`<img class="cover" src="${cu}" alt="">`:`<div class="cover">表紙</div>`}
     <div><div class="dt">${esc(b.title)}</div><div class="da">${esc(b.author||'')}</div></div></div>
     <div class="detail-metrics">
-      <div class="metric"><div class="mv tnum">${pct(bookMastery(cs))}${bookMastery(cs)===null?'':'<span style="font-size:.55em">%</span>'}</div><div class="ml">習熟度</div></div>
-      <div class="metric"><div class="mv tnum">${pct(practiceRate(cs))}${practiceRate(cs)===null?'':'<span style="font-size:.55em">%</span>'}</div><div class="ml">実践到達率</div></div>
+      <div class="metric"><div class="mv tnum">${pct(practiceRate(cs))}${practiceRate(cs)===null?'':'<span style="font-size:.55em">%</span>'}</div><div class="ml">実践率</div></div>
+      <div class="metric"><div class="mv tnum">${statusCounts(cs).done}</div><div class="ml">やった</div></div>
       <div class="metric"><div class="mv tnum">${cs.length}</div><div class="ml">身につける</div></div>
     </div>
     <div class="detail-actions"><button class="ghostbtn" id="add-single">＋ 項目を追加</button><button class="primary" id="add-bulk">まとめて追加</button></div>`;
@@ -671,7 +688,7 @@ async function confirmDeleteBook(b){
 }
 
 /* =========================================================
-   カードシート（状態変更 / 再確認）
+   カードシート（まだ／やった の記録・移動）
 ========================================================= */
 let sheetCardId=null;
 function openSheet(html){ $('#sheet').innerHTML=`<div class="grab"></div>`+html; $('#sheet').classList.add('show'); $('#scrim').classList.add('show'); }
@@ -682,24 +699,21 @@ function openCard(cardId){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
   sheetCardId=cardId;
   const b=State.books.find(x=>x.id===c.bookId);
-  const due=isReviewDue(c,now());
-  const review = due ? `<div class="review-prompt"><div class="q">今もできる？</div>
-    <div class="row"><button class="yes" data-rev="yes">はい</button><button class="no" data-rev="no">いいえ</button></div>
-    <div class="madeon">いいえ を選ぶと「未達成」に戻ります</div></div>` : '';
-  const opts=[0,1,2].map(s=>`<div class="status-opt ${c.status===s?'cur':''}" data-set="${s}">
+  const opts=[0,1].map(s=>`<div class="status-opt ${c.status===s?'cur':''}" data-set="${s}">
     <div class="so-l"><div class="so-t">${STATUS_LABEL[s]}</div><div class="so-d">${STATUS_DESC[s]}</div></div>
     <div class="so-c"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 6 9 17l-5-5"/></svg></div></div>`).join('');
-  const made=c.becameCanDoAt?`<div class="madeon">できるになった日 ${fmtDate(c.becameCanDoAt)}${c.becameCanTeachAt?`　教えられるになった日 ${fmtDate(c.becameCanTeachAt)}`:''}</div>`:'';
+  const practiced=(c.status===STATUS.DONE&&c.lastPracticedAt)
+    ? `<div class="madeon">最終実践 ${fmtDate(c.lastPracticedAt)}</div><div class="move-row"><button class="ghostbtn" id="again">今日もやった</button></div>` : '';
   const chap=c.chapter?`<div class="scard-chap">${esc(c.chapter)}</div>`:'';
   const noteEdit=`<div class="note-edit">
     <label class="note-l">自分の言葉・具体例（任意）</label>
-    <textarea id="card-note" class="ta" rows="3" placeholder="例：スタッフから『みんなそう言っています』と聞いたら、何人なのか確認する">${esc(c.note||'')}</textarea>
+    <textarea id="card-note" class="ta" rows="3" placeholder="例：会議で『みんなそう言っている』と聞いたとき、実際に何人か確認してみた">${esc(c.note||'')}</textarea>
     <button class="ghostbtn" id="note-save">メモを保存</button></div>
     <div class="move-row"><button class="textbtn" id="to-note">この本の要点へ移動</button></div>`;
   openSheet(`<div class="sbk">${esc(b?b.title:'')}</div>${chap}<div class="stxt">${esc(c.originalText)}</div>
-    ${review}<div class="status-opts">${opts}</div>${made}${noteEdit}`);
+    <div class="status-opts">${opts}</div>${practiced}${noteEdit}`);
   $('#sheet').querySelectorAll('[data-set]').forEach(el=>el.addEventListener('click',()=>changeStatus(cardId,Number(el.dataset.set))));
-  $('#sheet').querySelectorAll('[data-rev]').forEach(el=>el.addEventListener('click',()=>doReview(cardId,el.dataset.rev==='yes')));
+  if($('#again')) $('#again').addEventListener('click',()=>practiceAgain(cardId));
   $('#note-save').addEventListener('click',()=>saveNote(cardId));
   $('#to-note').addEventListener('click',()=>moveCardToNote(cardId));
 }
@@ -710,7 +724,7 @@ function openNote(noteId){
   const sec=n.section?`<div class="scard-chap">${esc(n.section)}</div>`:'';
   openSheet(`<div class="sbk">${esc(b?b.title:'')}<span class="sbk-tag">この本の要点</span></div>${sec}<div class="stxt">${esc(n.text)}</div>
     <div class="move-row"><button class="primary" id="to-card">身につけたいことへ移動</button></div>
-    <div class="hintline" style="text-align:center;margin-top:8px">移動すると「未達成」から追跡を始めます。文章は消えません。</div>`);
+    <div class="hintline" style="text-align:center;margin-top:8px">移動すると「まだ」から実践を記録できます。文章は消えません。</div>`);
   $('#to-card').addEventListener('click',()=>moveNoteToCard(noteId));
 }
 async function moveCardToNote(cardId){
@@ -722,7 +736,7 @@ async function moveCardToNote(cardId){
 }
 async function moveNoteToCard(noteId){
   const n=State.notes.find(x=>x.id===noteId); if(!n) return;
-  await dbPut('cards',newCard(n.bookId,n.text,n.section||'','',n.order));   // 初期状態＝未達成・order保持
+  await dbPut('cards',newCard(n.bookId,n.text,n.section||'','',n.order));   // 初期状態＝まだ・order保持
   await dbDel('bookNotes',n.id);
   closeSheet(); await loadAll(); rerenderCurrent(); toast('身につけたいことへ移動しました');
 }
@@ -731,12 +745,10 @@ async function changeStatus(cardId,s){
   const from=c.status; setStatus(c,s,now()); await recordHistory(cardId,from,c.status); await dbPut('cards',c);
   closeSheet(); rerenderCurrent(); toast(STATUS_LABEL[s]+' にしました');
 }
-async function doReview(cardId,yes){
+async function practiceAgain(cardId){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
-  const from=c.status; answerReview(c,yes,now());
-  if(from!==c.status) await recordHistory(cardId,from,c.status);
-  await dbPut('cards',c); closeSheet(); rerenderCurrent();
-  toast(yes ? (c.isSettled?'定着として確認しました':'次回は30日後に確認します') : '未達成 に戻しました');
+  markPracticed(c,now()); await dbPut('cards',c);
+  closeSheet(); rerenderCurrent(); toast('今日もやった を記録しました');
 }
 async function saveNote(cardId){
   const c=State.cards.find(x=>x.id===cardId); if(!c) return;
@@ -796,22 +808,29 @@ async function createBook(){
    ・見出しは、その後の項目の「出典見出し」として保持
    ・その他の行は学習カード候補（初期は選択済み）
 ========================================================= */
+// 行が見出しか判定して種別を返す（chapter=章相当→配下は初期「身につける」, summary=まとめ/読書メモ→配下は初期「要点」）
+const CH_RE = /^\s*第\s*[0-9０-９一二三四五六七八九十百千]+\s*[章部編節]/;
+const EN_CH_RE = /^\s*(?:Chapter|CHAPTER|Part|PART)\b/;
+const FRONT_BACK_RE = /^\s*(はじめに|まえがき|序章|序文|終章|おわりに|あとがき)(?:[\s:：]+(.*))?$/;
+const SUMMARY_RE = /^\s*(まとめ|読書メモ)(?:[\s:：]+(.*))?$/;
+// 既存データ移行で「単独見出し語」だけを安全に見出し化するための完全一致語
+const HEAD_WORDS = ['はじめに','まえがき','序章','序文','終章','おわりに','あとがき','まとめ','読書メモ'];
+function isHeadWordExact(text){ return HEAD_WORDS.includes((text||'').trim()); }
+
 function parseNotes(text){
-  const chapterRe=/^\s*第\s*[0-9０-９一二三四五六七八九十百]+\s*[章部編節]|^\s*(?:Chapter|CHAPTER|Part|PART)\b/;
-  const summaryRe=/^\s*(まとめ|読書メモ)(?:[\s:：]+(.*))?$/;
-  const out=[]; let heading=''; let summaryMode=false;
-  const pushItem=(t,h,track)=>{ if(t && t.trim()) out.push({type:'item',text:t.trim(),heading:h||'',track:!!track}); };
+  const out=[]; let heading=''; let summaryMode=false;   // 見出し未出現時は章扱い（初期＝身につける）
+  const pushItem=(t,h,cls)=>{ if(t && t.trim()) out.push({type:'item',text:t.trim(),heading:h||'',cls}); };
   for(const raw of (text||'').split(/\r?\n/)){
     const line=raw.trim();
-    if(!line) continue;                                   // 空行は区切り
-    const sm=line.match(summaryRe);
-    if(sm){                                               // 「まとめ」「読書メモ」＝見出し。配下は初期OFF（本の要点）
-      heading=sm[1]; summaryMode=true; out.push({type:'head',text:heading,kind:'summary'});
-      if(sm[2] && sm[2].trim()) pushItem(sm[2], heading, false);   // 同一行の残りは要点として1項目化
-      continue;
-    }
-    if(chapterRe.test(line)){ heading=line; summaryMode=false; out.push({type:'head',text:line,kind:'chapter'}); continue; }
-    pushItem(line, heading, !summaryMode);                // 章配下/見出し無し＝初期ON、まとめ配下＝初期OFF
+    if(!line) continue;
+    const fb=line.match(FRONT_BACK_RE);
+    if(fb){ heading=fb[1]; summaryMode=false; out.push({type:'head',text:heading,kind:'chapter'});
+      if(fb[2] && fb[2].trim()) pushItem(fb[2],heading,'do'); continue; }
+    const sm=line.match(SUMMARY_RE);
+    if(sm){ heading=sm[1]; summaryMode=true; out.push({type:'head',text:heading,kind:'summary'});
+      if(sm[2] && sm[2].trim()) pushItem(sm[2],heading,'know'); continue; }
+    if(CH_RE.test(line) || EN_CH_RE.test(line)){ heading=line; summaryMode=false; out.push({type:'head',text:line,kind:'chapter'}); continue; }
+    pushItem(line, heading, summaryMode?'know':'do');   // 章配下/見出し無し＝身につける、まとめ配下＝要点
   }
   return out;
 }
@@ -856,57 +875,57 @@ function renderBulkAdd(){
   $('#b-back').addEventListener('click',renderDetail);
   $('#b-extract').addEventListener('click',()=>{ State.bulk=parseNotes($('#b-ta').value); renderBulkCandidates(); });
 }
-function bulkTrackCount(){ return (State.bulk||[]).filter(c=>c.type==='item' && c.track && c.text.trim()).length; }
-function bulkNoteCount(){ return (State.bulk||[]).filter(c=>c.type==='item' && !c.track && c.text.trim()).length; }
+function bulkCount(cls){ return (State.bulk||[]).filter(c=>c.type==='item' && c.cls===cls && c.text.trim()).length; }
+const CLS_LABEL={do:'身につける',know:'要点',exclude:'除外'};
 function renderBulkCandidates(){
   const body=$('#detail-body');
+  const seg=(i,cls)=>['do','know','exclude'].map(k=>
+    `<button class="seg ${cls===k?'on '+k:''}" data-seg="${i}" data-cls="${k}">${CLS_LABEL[k]}</button>`).join('');
   const rows=State.bulk.map((c,i)=>{
     if(c.type==='head') return `<div class="grouplabel">${esc(c.text)}</div>`;
-    return `<div class="cand ${c.track?'':'asnote'}" data-i="${i}">
-      <div class="check ${c.track?'on':''}" data-check="${i}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg></div>
-      <div class="grow"><input class="ce" data-text="${i}" value="${esc(c.text)}">
-        <div class="cand-tag">${c.track?'身につける':'本の要点として保存'}</div></div></div>`;
+    return `<div class="cand ${c.cls==='exclude'?'excluded':''}" data-i="${i}">
+      <input class="ce" data-text="${i}" value="${esc(c.text)}">
+      <div class="seg-row">${seg(i,c.cls)}</div></div>`;
   }).join('');
   body.innerHTML=`
-    <div class="selbar"><span id="sel-count" class="tnum">身につける 0</span>
-      <span class="selbar-links"><button class="textbtn" id="sel-all">すべて身につける</button><button class="textbtn" id="sel-none">すべて要点へ</button></span></div>
-    <div class="hintline" style="margin:2px 2px 12px">チェックした項目を<b>身につけたいこと</b>として追跡します。外した項目も消えず<b>この本の要点</b>として保存されます。</div>
+    <div class="selbar"><span id="sel-count" class="tnum">身につける 0・要点 0・除外 0</span>
+      <span class="selbar-links"><button class="textbtn" id="sel-all">すべて身につける</button><button class="textbtn" id="sel-know">すべて要点</button></span></div>
+    <div class="hintline" style="margin:2px 2px 12px">各項目を<b>身につける</b>（実践する）／<b>要点</b>（本の要点として残す）／<b>除外</b>（登録しない）から選べます。除外は保存されません。</div>
     <div id="cand-list">${rows}</div>
     <button class="ghostbtn" id="b-back2">戻る</button>
     <button class="primary" id="b-add">この内容で保存</button>`;
-  body.querySelectorAll('[data-check]').forEach(el=>el.addEventListener('click',()=>{
-    const i=+el.dataset.check; State.bulk[i].track=!State.bulk[i].track;
-    const row=el.closest('.cand'); el.classList.toggle('on',State.bulk[i].track);
-    if(row){ row.classList.toggle('asnote',!State.bulk[i].track); const tag=row.querySelector('.cand-tag'); if(tag) tag.textContent=State.bulk[i].track?'身につける':'本の要点として保存'; }
+  body.querySelectorAll('[data-seg]').forEach(el=>el.addEventListener('click',()=>{
+    const i=+el.dataset.seg; State.bulk[i].cls=el.dataset.cls;
+    const row=el.closest('.cand'); if(row) row.classList.toggle('excluded',State.bulk[i].cls==='exclude');
+    row.querySelectorAll('.seg').forEach(s=>{ s.classList.remove('on','do','know','exclude'); if(s.dataset.cls===State.bulk[i].cls) s.classList.add('on',State.bulk[i].cls); });
     updateBulkUI();
   }));
   body.querySelectorAll('[data-text]').forEach(el=>el.addEventListener('input',e=>{ State.bulk[+el.dataset.text].text=e.target.value; updateBulkUI(); }));
-  $('#sel-all').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.track=true; }); renderBulkCandidates(); });
-  $('#sel-none').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.track=false; }); renderBulkCandidates(); });
+  $('#sel-all').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.cls='do'; }); renderBulkCandidates(); });
+  $('#sel-know').addEventListener('click',()=>{ State.bulk.forEach(c=>{ if(c.type==='item') c.cls='know'; }); renderBulkCandidates(); });
   $('#b-back2').addEventListener('click',renderBulkAdd);
   $('#b-add').addEventListener('click',addBulk);
   updateBulkUI();
 }
 function updateBulkUI(){
-  const t=bulkTrackCount(), m=bulkNoteCount();
-  const cnt=$('#sel-count'); if(cnt) cnt.textContent=`身につける ${t}・要点 ${m}`;
-  const btn=$('#b-add'); if(btn){ btn.disabled=(t+m)===0; }
+  const d=bulkCount('do'), k=bulkCount('know'), x=bulkCount('exclude');
+  const cnt=$('#sel-count'); if(cnt) cnt.textContent=`身につける ${d}・要点 ${k}・除外 ${x}`;
+  const btn=$('#b-add'); if(btn){ btn.disabled=(d+k)===0; }   // 全除外なら保存不可
 }
 async function addBulk(){
   const arr=State.bulk||[];
-  if(!arr.some(c=>c.type==='item' && c.text.trim())) return;
-  const base=maxOrderOf(State.detailBookId);   // 既存の後ろに続ける
+  if(!arr.some(c=>c.type==='item' && c.cls!=='exclude' && c.text.trim())) return;
+  const base=maxOrderOf(State.detailBookId);
   let nCard=0,nNote=0;
-  // arr の添字（見出し行も含む）を order に使うことで、章→項目→まとめ→項目 の相対順を厳密保持
   for(let i=0;i<arr.length;i++){
     const it=arr[i];
-    if(it.type!=='item' || !it.text.trim()) continue;
+    if(it.type!=='item' || !it.text.trim() || it.cls==='exclude') continue;   // 除外はDO/KNOWどちらにも保存しない
     const ord=base+i+1;
-    if(it.track){ await dbPut('cards',newCard(State.detailBookId,it.text.trim(),it.heading||'','',ord)); nCard++; }
+    if(it.cls==='do'){ await dbPut('cards',newCard(State.detailBookId,it.text.trim(),it.heading||'','',ord)); nCard++; }
     else{ await dbPut('bookNotes',newBookNote(State.detailBookId,it.text.trim(),it.heading||'',ord)); nNote++; }
   }
   State.bulk=null;
-  await loadAll(); renderDetail(); toast(`身につけたいこと${nCard}件・本の要点${nNote}件を保存しました`);
+  await loadAll(); renderDetail(); toast(`身につける${nCard}件・要点${nNote}件を保存しました`);
 }
 
 /* =========================================================
@@ -953,8 +972,14 @@ function isValidBackup(obj){
 async function applyBackup(obj){
   await dbClear('books'); await dbClear('cards'); await dbClear('statusHistory'); await dbClear('bookNotes');
   for(const b of obj.books){ const book={ id:b.id, title:b.title, author:b.author||'', coverBlob:dataURLtoBlob(b.cover), createdAt:b.createdAt, updatedAt:b.updatedAt||b.createdAt }; await dbPut('books',book); }
-  const migrate = obj.schemaVersion===1;   // 旧v1のカードは status を新3段階へ移行（v2はそのまま）
-  for(const c of obj.cards){ const card={ ...c }; if(card.note===undefined) card.note=''; if(migrate) card.status=migrateStatus(card.status); await dbPut('cards',card); }
+  const v1 = obj.schemaVersion===1;
+  for(const c of obj.cards){ const card={ ...c }; if(card.note===undefined) card.note='';
+    let s=card.status; if(v1) s=migrateStatus(s);   // v1: 4→3段階
+    card.status=to2(s);                              // 3段階→2状態（やった/まだ）。2状態はそのまま
+    if(card.lastPracticedAt===undefined) card.lastPracticedAt = card.status===1 ? (c.becameCanDoAt||c.becameCanTeachAt||c.lastReviewedAt||null) : null;
+    if(card.firstDoneAt===undefined) card.firstDoneAt = card.status===1 ? (c.becameCanDoAt||card.lastPracticedAt||null) : null;
+    await dbPut('cards',card);
+  }
   if(Array.isArray(obj.statusHistory)) for(const h of obj.statusHistory) await dbPut('statusHistory',h);
   if(Array.isArray(obj.bookNotes)) for(const n of obj.bookNotes) await dbPut('bookNotes',n);
   for(const u of coverURLs.values()) URL.revokeObjectURL(u); coverURLs.clear();
